@@ -69,22 +69,28 @@ this is a scaffold. The current development OS is Linux.
 
 ## Development
 
-Two terminals:
+The dev workflow uses **two terminals** — Sleipnir does not launch Vite for you:
 
 ```bash
 # Terminal 1 — frontend dev server (http://localhost:5173)
-cd frontend
-npm install
-npm run dev
+npm --prefix frontend install   # first run only
+npm --prefix frontend run dev
 
-# Terminal 2 — the Odin app (once the runtime is implemented)
-odin run examples/hello
+# Terminal 2 — the Odin app (opens the native window, loads the dev URL)
+odin run examples/hello -extra-linker-flags:"$(pkg-config --libs webkit2gtk-4.1) -lstdc++"
 ```
 
-Or via the Makefile: `make dev-frontend` and `make dev-app`.
+The window is pointed at `sleipnir.json`'s `build.devUrl`. Editing
+`frontend/src/main.ts` reflects live in the window over Vite's HMR channel.
 
-The WebView loads the Vite dev server directly, preserving hot module replacement.
-Sleipnir does not launch Vite for you.
+The `-extra-linker-flags` are required so the vendored `libwebview.a` resolves its
+WebKitGTK and `libstdc++` references (a bare `odin run examples/hello` will not
+link). The Makefile wraps both commands so you don't have to type the flags:
+
+```bash
+make dev-frontend   # Terminal 1
+make dev-app        # Terminal 2 (builds libwebview.a, then runs with the flags)
+```
 
 ## Production build
 
