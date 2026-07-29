@@ -10,6 +10,10 @@ frontend/dist/
 sleipnir-hello
 sleipnir-hello.*
 
+# Built native library (produced by platform/webview/native/build_libwebview.sh
+# from the vendored source; the source is checked in, the artifact is not)
+platform/webview/native/libwebview.a
+
 # OS / editor
 .DS_Store
 *.swp
