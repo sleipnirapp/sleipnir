@@ -11,7 +11,7 @@ but intentionally small and explicit.
 This repository is currently a **scaffold**. The directory structure, the frontend
 SDK, the RPC contract types, and the build workflow are in place; the native Odin
 runtime and the WebView bindings are stubbed with `TODO` markers and **not yet
-implemented**. See [`SLEIPNIR_POC.md`](../SLEIPNIR_POC.md) for the full POC spec
+implemented**. See [`docs/SLEIPNIR_POC.md`](docs/SLEIPNIR_POC.md) for the full POC spec
 and milestones that fill these in.
 
 Nothing here claims to work that has not been implemented.
@@ -115,7 +115,7 @@ const unsubscribe = listen<{ count: number }>("counter:tick", (payload) => {
 ```
 
 Message shapes (JS → Odin, response, and event) are defined in
-[`SLEIPNIR_POC.md`](../SLEIPNIR_POC.md) and mirrored by the types in
+[`docs/SLEIPNIR_POC.md`](docs/SLEIPNIR_POC.md) and mirrored by the types in
 `runtime/protocol.odin`.
 
 ## Embedded assets
