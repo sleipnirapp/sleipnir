@@ -29,6 +29,12 @@ Size_Hint :: enum c.int {
 	Fixed = 3,
 }
 
+// Callback for a JS function bound with `bind`. It is invoked by the WebView
+// with C calling convention (no Odin context), so the runtime recovers its
+// state from `arg` — the pointer passed to `bind`. `id` identifies the call for
+// `respond`; `req` is a JSON array of the JS arguments.
+Bind_Callback :: #type proc "c" (id: cstring, req: cstring, arg: rawptr)
+
 foreign import wv "native/libwebview.a"
 
 @(default_calling_convention = "c")
@@ -39,6 +45,9 @@ foreign wv {
 	webview_set_title :: proc(w: webview_t, title: cstring) -> c.int ---
 	webview_set_size :: proc(w: webview_t, width, height: c.int, hint: Size_Hint) -> c.int ---
 	webview_set_html :: proc(w: webview_t, html: cstring) -> c.int ---
+	webview_navigate :: proc(w: webview_t, url: cstring) -> c.int ---
+	webview_bind :: proc(w: webview_t, name: cstring, fn: Bind_Callback, arg: rawptr) -> c.int ---
+	webview_return :: proc(w: webview_t, id: cstring, status: c.int, result: cstring) -> c.int ---
 }
 
 // Open a native window sized from the config. `debug` enables the WebKit
@@ -57,6 +66,28 @@ open :: proc(title: string, width, height: int, debug := false) -> (Instance, bo
 // Replace the window contents with a static HTML string.
 set_html :: proc(inst: Instance, html: string) {
 	webview_set_html(webview_t(inst), temp_cstring(html))
+}
+
+// Point the window at a URL (e.g. the Vite dev server). Returns ok=false when
+// the native call rejects the request synchronously (webview_error_t != OK); a
+// server that is merely unreachable still returns ok — WebKit renders its own
+// error page asynchronously, so the caller cannot detect that here.
+navigate :: proc(inst: Instance, url: string) -> bool {
+	return webview_navigate(webview_t(inst), temp_cstring(url)) == 0
+}
+
+// Bind a native callback to a new global JS function `name`. `arg` is handed
+// back to every call so the runtime can recover its state. Returns ok=false if a
+// binding with that name already exists.
+bind :: proc(inst: Instance, name: string, callback: Bind_Callback, arg: rawptr) -> bool {
+	return webview_bind(webview_t(inst), temp_cstring(name), callback, arg) == 0
+}
+
+// Respond to a bound call identified by `id`. `status` 0 resolves the JS promise
+// with `result`; any other value rejects it. `result` must be valid JSON (or ""
+// for JS `undefined`). `id` is passed straight back from the `Bind_Callback`.
+respond :: proc(inst: Instance, id: cstring, status: int, result: string) -> bool {
+	return webview_return(webview_t(inst), id, c.int(status), temp_cstring(result)) == 0
 }
 
 // Enter the native event loop; blocks until the window closes.

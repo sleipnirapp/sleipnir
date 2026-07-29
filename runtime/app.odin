@@ -4,9 +4,9 @@ import webview "../platform/webview"
 
 // Public entry point of the Sleipnir runtime.
 //
-// Milestone 1 opens a native window and shows a static HTML string. `dev_url`
-// and `entry_path` are part of the stable Config surface but are not consumed
-// yet (Milestone 2 loads dev_url; Milestone 6 the embedded entry_path).
+// The window is pointed at `dev_url` (Milestone 2, the Vite dev server).
+// `entry_path` is part of the stable Config surface but is not consumed yet
+// (Milestone 6 loads it from the embedded production assets).
 
 Config :: struct {
 	title:      string,
@@ -35,10 +35,15 @@ Error :: enum {
 create :: proc(config: Config) -> (app: ^App, err: Error) {
 	app = new(App)
 	app.config = config
+	app.commands = make(map[string]Command_Proc)
 	if e := create_window(app); e != .None {
+		delete(app.commands)
 		free(app)
 		return nil, e
 	}
+	// Bind the JS↔Odin bridge before the event loop starts, so its glue is in
+	// place for the first page load (ticket 03 transport).
+	register_bridge(app)
 	return app, .None
 }
 
