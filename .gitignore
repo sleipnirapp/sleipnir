@@ -1,6 +1,12 @@
 # Frontend
 frontend/node_modules/
 frontend/dist/
+# Standalone SDK package build output (tsc emits dist/ from src/; source is
+# checked in, the compiled ESM + .d.ts are not)
+frontend/packages/*/dist/
+# Notes example frontend (its own self-contained Vite app; same treatment)
+examples/notes/frontend/node_modules/
+examples/notes/frontend/dist/
 
 # Odin build artifacts
 *.o
@@ -9,8 +15,14 @@ frontend/dist/
 *.bin
 sleipnir-hello
 sleipnir-hello.*
+sleipnir-notes
+sleipnir-notes.*
 # `odin run tools/asset_generator` drops its built binary here
 /asset_generator
+# `make cli` builds the CLI binary here
+/sleipnir
+# `sleipnir build` places the target executable under the config's outputDir
+/build/
 
 # Built native library (produced by platform/webview/native/build_libwebview.sh
 # from the vendored source; the source is checked in, the artifact is not)

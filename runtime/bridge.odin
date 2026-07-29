@@ -2,7 +2,6 @@ package sleipnir
 
 import "base:runtime"
 import "core:encoding/json"
-import "core:fmt"
 import webview "../platform/webview"
 
 // The JS -> Odin half of the bridge (ticket 03 transport). The whole
@@ -37,13 +36,12 @@ on_invoke :: proc "c" (id: cstring, req: cstring, arg: rawptr) {
 		return
 	}
 
-	request, parsed := parse_request(envelope)
+	// parse_request validates the whole versioned envelope (protocol version,
+	// type and id) and hands back the exact structured failure, so the bridge just
+	// forwards it — the contract lives in protocol.odin, not here.
+	request, perr, parsed := parse_request(envelope)
 	if !parsed {
-		respond_error(app, id, "INVALID_MESSAGE", "could not parse the RPC request")
-		return
-	}
-	if request.type != "invoke" {
-		respond_error(app, id, "INVALID_MESSAGE", "request type must be \"invoke\"")
+		respond_error(app, id, perr.code, perr.message)
 		return
 	}
 
@@ -79,7 +77,7 @@ first_string_arg :: proc(req: string) -> (string, bool) {
 // of a normal dispatched response.
 @(private = "file")
 respond_error :: proc(app: ^App, id: cstring, code, message: string) {
-	fmt.eprintfln("[sleipnir] bridge error %s: %s", code, message)
+	debug_log("[sleipnir] bridge error %s: %s", code, message)
 	response := Response {
 		type  = "response",
 		ok    = false,
@@ -87,7 +85,7 @@ respond_error :: proc(app: ^App, id: cstring, code, message: string) {
 	}
 	data, ok := serialize_response(response)
 	if !ok {
-		data = `{"type":"response","ok":false,"error":{"code":"INTERNAL_ERROR","message":"serialisation failed"}}`
+		data = `{"protocol":1,"type":"response","ok":false,"error":{"code":"INTERNAL_ERROR","message":"serialisation failed"}}`
 	}
 	webview.respond(app.view, id, 1, data)
 }

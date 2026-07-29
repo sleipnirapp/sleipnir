@@ -2,36 +2,71 @@ package sleipnir
 
 import "core:fmt"
 import "core:strings"
+import "../archive"
+import "../generated"
 import webview "../platform/webview"
 
+// Where the window loads its frontend from, fixed at build time (see App_Config's
+// note). A bare `odin build` — and `sleipnir build` — leaves this "embedded" and
+// serves the compiled-in assets over the sleipnir:// scheme; the dev CLI and the
+// Makefile's dev-app target pass -define:SLEIPNIR_ASSET_MODE=dev to load the Vite
+// dev server (with HMR) instead. One binary, one asset source, decided by how it
+// was compiled — never a runtime field.
+ASSET_MODE :: #config(SLEIPNIR_ASSET_MODE, "embedded")
+
 // Open the native window for `app` via the platform WebView seam and load the
-// frontend from wherever `config.asset_mode` points — the Vite dev server (`.Dev`)
-// or the compiled-in production assets over the sleipnir:// scheme (`.Embedded`).
-// Returns a structured error (never crashes) when the WebView cannot be
-// initialised or the frontend cannot be loaded.
+// frontend from wherever this build's ASSET_MODE points — the Vite dev server
+// ("dev") or the compiled-in production assets over the sleipnir:// scheme
+// (anything else). Returns a structured error (never crashes) when the WebView
+// cannot be initialised or the frontend cannot be loaded.
 create_window :: proc(app: ^App) -> (err: Error) {
-	inst, ok := webview.open(app.config.title, app.config.width, app.config.height)
+	inst, ok := webview.open(
+		app.config.title,
+		app.config.width,
+		app.config.height,
+		app.config.resizable,
+		app.config.debug,
+	)
 	if !ok {
 		fmt.eprintln("[sleipnir] WebView initialisation failed (webview_create returned null)")
 		return .Webview_Init_Failed
 	}
 	app.view = inst
 
-	switch app.config.asset_mode {
-	case .Embedded:
-		return load_embedded(app)
-	case .Dev:
+	when ASSET_MODE == "dev" {
 		return load_dev(app)
+	} else {
+		return load_embedded(app)
 	}
-	return .None
 }
 
-// Serve the embedded production assets: register the sleipnir:// scheme (backed by
-// the runtime's asset resolver) and navigate to `entry_path` under it. No dev
-// server, no Node.js — bytes come from the compiled-in table.
+// Change the native window title of an open app. UI-thread-only (it touches the
+// native WebView, which is not thread-safe).
+set_title :: proc(app: ^App, title: string) {
+	webview.set_title(app.view, title)
+}
+
+// Resize the native window, honouring the app's `resizable` config (a fixed window
+// stays fixed at the new size). UI-thread-only.
+set_size :: proc(app: ^App, width, height: int) {
+	webview.set_size(app.view, width, height, app.config.resizable)
+}
+
+// Serve the embedded production assets: parse the compiled-in `.slpassets` archive,
+// register the sleipnir:// scheme (backed by the runtime's asset resolver over that
+// archive) and navigate to `entry_path` under it. No dev server, no Node.js — bytes
+// come from the single embedded archive. The parsed archive is owned by the ^App and
+// handed to the scheme handler as its resolver arg; free_app_memory releases it.
 @(private)
 load_embedded :: proc(app: ^App) -> Error {
-	if !webview.register_asset_scheme(app.view, resolve_asset, nil) {
+	arc, derr := archive.decode(generated.ARCHIVE, app.allocator)
+	if derr != .None {
+		fmt.eprintfln("[sleipnir] embedded asset archive is invalid: %v", derr)
+		return .Asset_Archive_Invalid
+	}
+	app.assets = arc
+
+	if !webview.register_asset_scheme(app.view, resolve_asset, &app.assets) {
 		fmt.eprintln("[sleipnir] failed to register the sleipnir:// asset scheme")
 		return .Asset_Scheme_Failed
 	}

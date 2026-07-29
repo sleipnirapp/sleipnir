@@ -1,0 +1,19 @@
+{
+  "productName": "Sleipnir Notes",
+  "identifier": "dev.sleipnir.notes",
+  "version": "0.1.0",
+  "build": {
+    "beforeDevCommand": "npm --prefix examples/notes/frontend run dev",
+    "beforeBuildCommand": "npm --prefix examples/notes/frontend run build",
+    "devUrl": "http://localhost:5173",
+    "frontendDist": "./frontend/dist",
+    "odinEntry": ".",
+    "outputDir": "./build"
+  },
+  "window": {
+    "title": "Sleipnir Notes",
+    "width": 1000,
+    "height": 720,
+    "resizable": true
+  }
+}

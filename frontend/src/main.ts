@@ -1,5 +1,5 @@
 import "./style.css";
-import { invoke, listen, isDev } from "./sleipnir";
+import { invoke, listen, runtimeInfo } from "@sleipnir/api";
 
 interface GreetResponse {
   message: string;
@@ -31,7 +31,15 @@ const responseEl = app.querySelector<HTMLSpanElement>("#response")!;
 const counterEl = app.querySelector<HTMLSpanElement>("#counter")!;
 const modeEl = app.querySelector<HTMLSpanElement>("#mode")!;
 
-modeEl.textContent = isDev() ? "development (Vite dev server)" : "embedded (production)";
+// Read the runtime facts over the handshake (ticket 07/08) rather than sniffing
+// the URL: the runtime is the source of truth for which assets it is serving.
+runtimeInfo()
+  .then((info) => {
+    modeEl.textContent = `${info.mode} — ${info.platform}, runtime ${info.runtimeVersion}`;
+  })
+  .catch((err) => {
+    modeEl.textContent = `unavailable (${err instanceof Error ? err.message : String(err)})`;
+  });
 
 app.querySelector<HTMLButtonElement>("#call")!.addEventListener("click", async () => {
   try {

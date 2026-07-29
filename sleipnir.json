@@ -1,10 +1,14 @@
 {
   "productName": "Sleipnir Hello",
   "identifier": "dev.sleipnir.hello",
+  "version": "0.1.0",
   "build": {
+    "beforeDevCommand": "npm --prefix frontend run dev",
+    "beforeBuildCommand": "npm --prefix frontend run build",
     "devUrl": "http://localhost:5173",
     "frontendDist": "./frontend/dist",
-    "assetMode": "embedded"
+    "odinEntry": "./examples/hello",
+    "outputDir": "./build"
   },
   "window": {
     "title": "Sleipnir Hello",

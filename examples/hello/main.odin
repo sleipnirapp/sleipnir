@@ -1,6 +1,5 @@
 package main
 
-import "core:encoding/json"
 import "core:fmt"
 import "core:sync"
 import "core:thread"
@@ -9,11 +8,11 @@ import sleipnir "../../runtime"
 
 // The canonical Sleipnir example. A registered `greet` command is invoked from
 // the frontend's "Call Odin" button and its typed response is displayed.
-
-// Dev-vs-embedded switch, chosen at compile time so one binary serves both. The
-// Makefile passes `-define:SLEIPNIR_ASSET_MODE=dev` for the two-terminal dev run;
-// a bare `odin build` defaults to embedded (the standalone production binary).
-ASSET_MODE :: #config(SLEIPNIR_ASSET_MODE, "embedded")
+//
+// Dev vs. embedded is a build-time choice the runtime makes, not something the
+// example configures: the Makefile passes `-define:SLEIPNIR_ASSET_MODE=dev` for
+// the two-terminal dev run, and a bare `odin build` produces the standalone
+// embedded binary. The example just supplies dev_url and entry_path.
 
 Greet_Request :: struct {
 	name: string,
@@ -28,29 +27,15 @@ Tick :: struct {
 	count: int,
 }
 
-// A registered command. It unmarshals its raw-JSON payload into a typed request
-// and marshals a typed response back to JSON — the handler owns its own
-// (de)serialisation, so the runtime stays free of per-command schema knowledge.
-greet :: proc(payload: string) -> (result: string, err: Maybe(sleipnir.Protocol_Error)) {
-	request: Greet_Request
-	if json.unmarshal_string(payload, &request) != nil {
-		return "", sleipnir.Protocol_Error {
-			code = "INVALID_ARGUMENT",
-			message = "greet expects a { name: string } payload",
-		}
+// A registered command. It receives its request already decoded into a typed
+// struct and returns a typed response — the runtime owns the JSON on both sides,
+// so application code never touches raw payloads. A zero-value Command_Error
+// means success; a non-empty one is surfaced to the frontend as an error.
+greet :: proc(ctx: ^sleipnir.Command_Context, req: Greet_Request) -> (Greet_Response, sleipnir.Command_Error) {
+	if req.name == "" {
+		return {}, sleipnir.command_error("INVALID_NAME", "name cannot be empty")
 	}
-
-	response := Greet_Response {
-		message = fmt.tprintf("Hello, %s from Odin", request.name),
-	}
-	data, marshal_err := json.marshal(response, allocator = context.temp_allocator)
-	if marshal_err != nil {
-		return "", sleipnir.Protocol_Error {
-			code = "COMMAND_FAILED",
-			message = "could not serialise the greet response",
-		}
-	}
-	return string(data), nil
+	return Greet_Response{message = fmt.tprintf("Hello, %s from Odin", req.name)}, {}
 }
 
 // State shared between the main thread and the Milestone 4 timer thread.
@@ -75,12 +60,9 @@ count_ticks :: proc(data: rawptr) {
 			break
 		}
 		count += 1
-		// Marshal a typed payload, like the greet handler does — the runtime carries
-		// event payloads as raw JSON text, and an emitter owns its own marshalling.
-		if data, marshal_err := json.marshal(Tick{count = count}, allocator = context.temp_allocator);
-		   marshal_err == nil {
-			sleipnir.emit(ticker.app, "counter:tick", string(data))
-		}
+		// Hand emit a typed value; the runtime marshals it. This proves the
+		// Odin -> JS event path is independent of the greet request path.
+		sleipnir.emit(ticker.app, "counter:tick", Tick{count = count})
 		free_all(context.temp_allocator)
 	}
 }
@@ -90,9 +72,9 @@ main :: proc() {
 		title      = "Sleipnir Hello",
 		width      = 1000,
 		height     = 700,
+		resizable  = true,
 		dev_url    = "http://localhost:5173",
 		entry_path = "/index.html",
-		asset_mode = ASSET_MODE == "dev" ? sleipnir.Asset_Mode.Dev : sleipnir.Asset_Mode.Embedded,
 	})
 	if err != .None {
 		panic("Could not create Sleipnir application")
@@ -106,11 +88,16 @@ main :: proc() {
 	ticker := Ticker{app = app, running = true}
 	timer := thread.create_and_start_with_data(&ticker, count_ticks)
 
-	sleipnir.run(app)
+	if run_err := sleipnir.run(app); run_err != .None {
+		fmt.eprintfln("[hello] run() failed: %v", run_err)
+	}
 
-	// The window has closed. Stop the timer before the process exits so it can no
-	// longer touch the app that run() has torn down.
+	// The window has closed and run() has marked the app Closed (so any final
+	// tick is dropped by emit's guard). Stop and join the timer thread *before*
+	// destroy releases the WebView, so the emitter can never touch a torn-down
+	// app. Then destroy for deterministic cleanup — not process exit.
 	sync.atomic_store(&ticker.running, false)
 	thread.join(timer)
 	thread.destroy(timer)
+	sleipnir.destroy(app)
 }
