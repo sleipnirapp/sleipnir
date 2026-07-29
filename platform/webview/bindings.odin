@@ -54,6 +54,7 @@ foreign wv {
 	webview_create :: proc(debug: c.int, window: rawptr) -> webview_t ---
 	webview_destroy :: proc(w: webview_t) -> c.int ---
 	webview_run :: proc(w: webview_t) -> c.int ---
+	webview_terminate :: proc(w: webview_t) -> c.int ---
 	webview_set_title :: proc(w: webview_t, title: cstring) -> c.int ---
 	webview_set_size :: proc(w: webview_t, width, height: c.int, hint: Size_Hint) -> c.int ---
 	webview_set_html :: proc(w: webview_t, html: cstring) -> c.int ---
@@ -121,17 +122,37 @@ Scheme_Context :: struct {
 	arg:      rawptr,
 }
 
-// Open a native window sized from the config. `debug` enables the WebKit
+// Open a native window sized from the config. `resizable` chooses the size hint
+// (a fixed window is pinned to width×height); `debug` enables the WebKit
 // inspector. Returns ok=false when the platform WebView cannot be created; the
 // caller logs and surfaces a structured error.
-open :: proc(title: string, width, height: int, debug := false) -> (Instance, bool) {
+open :: proc(title: string, width, height: int, resizable := true, debug := false) -> (Instance, bool) {
 	w := webview_create(c.int(debug ? 1 : 0), nil)
 	if w == nil {
 		return nil, false
 	}
 	webview_set_title(w, temp_cstring(title))
-	webview_set_size(w, c.int(width), c.int(height), .None)
+	webview_set_size(w, c.int(width), c.int(height), size_hint(resizable))
 	return Instance(w), true
+}
+
+// Change the native window title. webview copies the string synchronously, so a
+// temp-allocator cstring is sufficient.
+set_title :: proc(inst: Instance, title: string) {
+	webview_set_title(webview_t(inst), temp_cstring(title))
+}
+
+// Resize the native window. `resizable` selects the same size hint as `open`, so a
+// window created fixed stays fixed at the new size.
+set_size :: proc(inst: Instance, width, height: int, resizable := true) {
+	webview_set_size(webview_t(inst), c.int(width), c.int(height), size_hint(resizable))
+}
+
+// Map the runtime's resizable flag onto the native size hint, keeping the
+// platform-private Size_Hint enum from leaking past this seam (AGENTS.md).
+@(private)
+size_hint :: proc(resizable: bool) -> Size_Hint {
+	return .None if resizable else .Fixed
 }
 
 // Replace the window contents with a static HTML string.
@@ -248,6 +269,14 @@ run_eval_job :: proc "c" (w: webview_t, arg: rawptr) {
 // Enter the native event loop; blocks until the window closes.
 run :: proc(inst: Instance) {
 	webview_run(webview_t(inst))
+}
+
+// Request the native event loop to exit, so a blocked `run` returns. Safe to call
+// from any thread: webview schedules the termination onto the run-loop thread. The
+// runtime uses this for programmatic shutdown (close()); user-initiated window
+// close returns from `run` on its own.
+terminate :: proc(inst: Instance) {
+	webview_terminate(webview_t(inst))
 }
 
 // Tear down the native WebView. Call after `run` returns.
