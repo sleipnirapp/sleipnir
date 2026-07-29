@@ -7,7 +7,7 @@
 WEBKIT_PKG  := webkit2gtk-4.1
 ODIN_LDFLAGS := -extra-linker-flags:"$(shell pkg-config --libs $(WEBKIT_PKG)) -lstdc++"
 
-.PHONY: dev-frontend dev-app build-frontend generate libwebview build check test test-frontend clean
+.PHONY: dev-frontend dev-app build-frontend generate libwebview build cli check test test-frontend clean
 
 # --- Development (two terminals) ---
 
@@ -33,6 +33,12 @@ generate: build-frontend ## Pack frontend/dist into the embedded .slpassets arch
 build: generate libwebview ## Produce the standalone executable (embedded assets)
 	odin build examples/hello -define:SLEIPNIR_ASSET_MODE=embedded -out:sleipnir-hello $(ODIN_LDFLAGS)
 
+cli:                     ## Build the `sleipnir` CLI binary (config-driven build/dev)
+	# The CLI imports only the config package and the standard library (no runtime
+	# or platform), so it needs no WebKit link flags. It resolves those itself, via
+	# pkg-config, only when it shells out to `odin build` for the target app.
+	odin build cmd/sleipnir -out:sleipnir
+
 # --- Checks ---
 
 check: libwebview        ## Type-check every Odin package
@@ -43,6 +49,7 @@ check: libwebview        ## Type-check every Odin package
 	odin check generated -no-entry-point
 	odin check tools/asset_generator
 	odin check examples/hello
+	odin check cmd/sleipnir
 
 test: libwebview generate ## Run the Odin tests
 	# Runtime/protocol/event/asset units live in the sibling `tests` package, which
@@ -56,6 +63,9 @@ test: libwebview generate ## Run the Odin tests
 	# The config loader is a plain CLI-side package (no runtime/native import), so
 	# it also runs without link flags.
 	odin test config
+	# The `sleipnir` CLI is a plain package main (config + stdlib only), so its
+	# build-helper unit tests run without link flags, like the asset generator.
+	odin test cmd/sleipnir
 	# The lifecycle memory tests reach package-private clone/free helpers, so they
 	# live inside the runtime package itself and run headless (no window opened).
 	odin test runtime $(ODIN_LDFLAGS)

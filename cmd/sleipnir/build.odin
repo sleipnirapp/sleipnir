@@ -1,0 +1,265 @@
+package main
+
+import "core:fmt"
+import "core:os"
+import "core:path/filepath"
+import "core:strings"
+import cfg "../../config"
+
+// `sleipnir build` — produce the standalone executable with the frontend
+// embedded, driven entirely by sleipnir.json (brief M7). The seven documented
+// steps are: read the config, run beforeBuildCommand, validate frontendDist,
+// pack the asset archive, compile the app in release mode, place the output in
+// outputDir, and report the resulting executable path.
+
+// The runtime's generated asset package. The packer writes the .slpassets
+// archive and its #load holder here so the compile step embeds them; it lives at
+// <project>/generated, a sibling of the config file (see tools/asset_generator).
+GENERATED_PACKAGE_DIR :: "generated"
+
+// The compile-time asset mode selecting embedded (single-binary) assets over the
+// dev server. Matches runtime/window.odin's SLEIPNIR_ASSET_MODE #config.
+ASSET_MODE_EMBEDDED :: "embedded"
+
+// The WebKitGTK pkg-config module the Linux build links against, mirroring the
+// Makefile. Resolving these link flags is the one platform-specific step in an
+// otherwise platform-neutral CLI; other build hosts are planned, not yet wired.
+when ODIN_OS == .Linux {
+	WEBKIT_PKG :: "webkit2gtk-4.1"
+}
+
+// run_build performs the build and returns a process exit code (0 success, 1 on
+// any failed step).
+run_build :: proc(project: string) -> int {
+	// 1. Locate, read and validate the configuration. The config path is made
+	// absolute up front so every derived path (dist, entry, output, generated) is
+	// absolute and the steps below never depend on this process's working dir.
+	config_path, ok := resolve_config_path(project)
+	if !ok {
+		return 1
+	}
+	defer delete(config_path)
+
+	c, cerr := cfg.load(config_path)
+	if cerr.kind != .None {
+		fmt.eprintfln("error: %s: %s (%s)", config_path, cerr.message, cerr.path)
+		return 1
+	}
+	defer cfg.config_destroy(&c)
+
+	// filepath.dir borrows an interior slice of config_path (no allocation); it
+	// stays valid for the rest of run_build and must not be freed.
+	project_dir := filepath.dir(config_path)
+
+	fmt.printfln("sleipnir build: %s", c.product_name)
+
+	// 2. Run the configured frontend build, if any.
+	if c.build.before_build_command != "" {
+		if !run_shell(c.build.before_build_command, project_dir) {
+			fmt.eprintfln("error: beforeBuildCommand failed: %s", c.build.before_build_command)
+			return 1
+		}
+	}
+
+	// 3. Validate the built frontend directory exists before packing it.
+	if !os.is_dir(c.build.frontend_dist) {
+		fmt.eprintfln("error: frontendDist not found: %s", c.build.frontend_dist)
+		fmt.eprintln("hint: check build.frontendDist in sleipnir.json and that the frontend build ran")
+		return 1
+	}
+
+	// 4. Pack frontend/dist into the embedded .slpassets archive, written into the
+	// runtime's generated package so the compile step below embeds it.
+	generated_dir, _ := filepath.join({project_dir, GENERATED_PACKAGE_DIR})
+	defer delete(generated_dir)
+	pack_cmd := []string {
+		"odin",
+		"run",
+		"tools/asset_generator",
+		"--",
+		c.build.frontend_dist,
+		generated_dir,
+	}
+	if !run_command(pack_cmd, project_dir) {
+		fmt.eprintln("error: asset generation failed")
+		return 1
+	}
+
+	// 5 + 6. Compile the application in release mode, embedding the assets, into
+	// outputDir (created if absent).
+	if mk_err := os.make_directory_all(c.build.output_dir);
+	   mk_err != nil && !os.is_dir(c.build.output_dir) {
+		fmt.eprintfln("error: could not create output directory: %s", c.build.output_dir)
+		return 1
+	}
+	exe_name := executable_name(c.product_name)
+	defer delete(exe_name)
+	exe_path, _ := filepath.join({c.build.output_dir, exe_name})
+	defer delete(exe_path)
+
+	flags, flags_ok := link_flags()
+	if !flags_ok {
+		return 1
+	}
+	defer delete(flags)
+	build_cmd := build_args(c.build.odin_entry, exe_path, flags)
+	defer delete_command(build_cmd)
+	if !run_command(build_cmd, project_dir) {
+		fmt.eprintln("error: odin build failed")
+		return 1
+	}
+
+	// 7. Report the resulting executable path.
+	fmt.printfln("built %s", exe_path)
+	return 0
+}
+
+// resolve_config_path accepts either a sleipnir.json file or a directory holding
+// one, and returns its absolute path. It prints its own diagnostic and returns
+// ok=false on any failure.
+@(private)
+resolve_config_path :: proc(project: string) -> (string, bool) {
+	target := project
+	if os.is_dir(project) {
+		target, _ = filepath.join({project, "sleipnir.json"}, context.temp_allocator)
+	}
+	if !os.exists(target) {
+		fmt.eprintfln("error: configuration not found: %s", target)
+		return "", false
+	}
+	abs, abs_err := filepath.abs(target)
+	if abs_err != nil {
+		fmt.eprintfln("error: could not resolve %s", target)
+		return "", false
+	}
+	return abs, true
+}
+
+// build_args builds the `odin build` argv for a release, embedded build. It is
+// pure (constructs strings only) so the exact compile invocation can be unit
+// tested. Every element is owned by `allocator`; free with delete_command.
+@(private)
+build_args :: proc(
+	odin_entry, exe_path, flags: string,
+	allocator := context.allocator,
+) -> []string {
+	out := make([dynamic]string, 0, 8, allocator)
+	append(&out, strings.clone("odin", allocator))
+	append(&out, strings.clone("build", allocator))
+	append(&out, strings.clone(odin_entry, allocator))
+	append(&out, strings.concatenate({"-define:SLEIPNIR_ASSET_MODE=", ASSET_MODE_EMBEDDED}, allocator))
+	append(&out, strings.clone("-o:speed", allocator))
+	append(&out, strings.concatenate({"-out:", exe_path}, allocator))
+	if flags != "" {
+		append(&out, strings.concatenate({"-extra-linker-flags:", flags}, allocator))
+	}
+	return out[:]
+}
+
+// delete_command frees an argv slice whose elements are all owned (build_args).
+@(private)
+delete_command :: proc(command: []string, allocator := context.allocator) {
+	for s in command {
+		delete(s, allocator)
+	}
+	delete(command, allocator)
+}
+
+// executable_name derives a filesystem-friendly executable name from the
+// product name: ASCII-lowercased, with every run of unsupported characters
+// collapsed to a single dash and leading/trailing dashes trimmed. "Sleipnir
+// Notes" -> "sleipnir-notes". Falls back to "app" if nothing usable remains.
+@(private)
+executable_name :: proc(product_name: string, allocator := context.allocator) -> string {
+	b := strings.builder_make(allocator)
+	defer strings.builder_destroy(&b)
+
+	prev_dash := false
+	for r in product_name {
+		lower := r
+		if lower >= 'A' && lower <= 'Z' {
+			lower += 'a' - 'A'
+		}
+		is_word := (lower >= 'a' && lower <= 'z') || (lower >= '0' && lower <= '9') ||
+			lower == '_' || lower == '.'
+		if is_word {
+			strings.write_rune(&b, lower)
+			prev_dash = false
+		} else if !prev_dash && strings.builder_len(b) > 0 {
+			// A run of separators/unsupported characters becomes one dash; the
+			// leading guard keeps a leading run from producing a leading dash.
+			strings.write_rune(&b, '-')
+			prev_dash = true
+		}
+	}
+
+	name := strings.trim_right(strings.to_string(b), "-")
+	if name == "" {
+		return strings.clone("app", allocator)
+	}
+	return strings.clone(name, allocator)
+}
+
+// link_flags returns the extra linker flags the `odin build` needs, or ok=false
+// (having printed a diagnostic) when they cannot be resolved. On Linux this is
+// the WebKitGTK pkg-config link line plus the C++ runtime (libwebview.a is C++).
+@(private)
+link_flags :: proc(allocator := context.allocator) -> (string, bool) {
+	when ODIN_OS == .Linux {
+		state, out, _, err := os.process_exec(
+			os.Process_Desc{command = {"pkg-config", "--libs", WEBKIT_PKG}},
+			context.temp_allocator,
+		)
+		if err != nil || !state.exited || state.exit_code != 0 {
+			fmt.eprintfln("error: pkg-config --libs %s failed (is WebKitGTK installed?)", WEBKIT_PKG)
+			return "", false
+		}
+		libs := strings.trim_space(string(out))
+		return strings.concatenate({libs, " -lstdc++"}, allocator), true
+	} else {
+		fmt.eprintln("error: sleipnir build currently supports Linux/WebKitGTK build hosts only")
+		return "", false
+	}
+}
+
+// run_command prints an argv command and runs it to completion, inheriting this
+// process's stdio so its output is forwarded. Returns true only on a clean exit.
+@(private)
+run_command :: proc(command: []string, working_dir: string) -> bool {
+	joined := strings.join(command, " ", context.temp_allocator)
+	fmt.printfln("$ %s", joined)
+	return exec(command, working_dir)
+}
+
+// run_shell runs a shell command line (e.g. beforeBuildCommand) via `sh -c`,
+// reporting the command line as the developer wrote it.
+@(private)
+run_shell :: proc(command_line, working_dir: string) -> bool {
+	fmt.printfln("$ %s", command_line)
+	return exec({"sh", "-c", command_line}, working_dir)
+}
+
+// exec starts a child process with inherited stdio and waits for it. Returns
+// true only when the process exited with code 0.
+@(private)
+exec :: proc(command: []string, working_dir: string) -> bool {
+	process, start_err := os.process_start(
+		os.Process_Desc {
+			command = command,
+			working_dir = working_dir,
+			stdout = os.stdout,
+			stderr = os.stderr,
+			stdin = os.stdin,
+		},
+	)
+	if start_err != nil {
+		fmt.eprintfln("error: could not start %s: %v", command[0], start_err)
+		return false
+	}
+	state, wait_err := os.process_wait(process)
+	if wait_err != nil {
+		fmt.eprintfln("error: waiting for %s failed: %v", command[0], wait_err)
+		return false
+	}
+	return state.exited && state.exit_code == 0
+}

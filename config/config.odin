@@ -89,8 +89,10 @@ load :: proc(config_path: string, allocator := context.allocator) -> (Config, Co
 	if read_err != nil {
 		return {}, err(.Read_Failed, config_path, "could not read config file", allocator)
 	}
+	// filepath.dir returns an interior slice of config_path (borrowed, not a
+	// fresh allocation), so it must not be freed — load_bytes only reads it and
+	// clones what it keeps.
 	base_dir := filepath.dir(config_path)
-	defer delete(base_dir)
 	return load_bytes(data, base_dir, config_path, allocator)
 }
 

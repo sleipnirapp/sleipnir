@@ -1,5 +1,7 @@
 package config
 
+import "core:os"
+import "core:path/filepath"
 import "core:testing"
 
 // Tests for the sleipnir.json loader. They drive `load_bytes` with in-memory
@@ -153,4 +155,43 @@ missing_file_fails_to_read :: proc(t: ^testing.T) {
 
 	testing.expect_value(t, e.kind, Error_Kind.Read_Failed)
 	testing.expect_value(t, e.path, "/no/such/sleipnir.json")
+}
+
+// Regression: `load` on a real on-disk file must succeed and resolve relative
+// paths against the file's own directory. The load_bytes tests never exercise
+// `load`'s own body, where base_dir comes from filepath.dir — an interior slice
+// of config_path that must not be freed (freeing it corrupts the caller's path
+// string). This test drives that success path end to end so the double-free can
+// never come back.
+@(test)
+load_from_real_file_resolves_from_its_dir :: proc(t: ^testing.T) {
+	tmp_base, tb_err := os.temp_directory(context.temp_allocator)
+	if tb_err != nil {
+		tmp_base = "/tmp"
+	}
+	dir, mk_err := os.make_directory_temp(tmp_base, "slpcfg", context.temp_allocator)
+	if !testing.expect(t, mk_err == nil, "could not create temp dir") {
+		return
+	}
+	defer os.remove_all(dir)
+
+	config_path, _ := filepath.join({dir, "sleipnir.json"}, context.temp_allocator)
+	if !testing.expect(t, os.write_entire_file(config_path, VALID_CONFIG) == nil, "could not write temp config") {
+		return
+	}
+
+	c, e := load(config_path)
+	defer config_destroy(&c)
+
+	testing.expect_value(t, e.kind, Error_Kind.None)
+	testing.expect_value(t, c.product_name, "Sleipnir Hello")
+
+	// Paths resolved against the config file's directory, and — crucially — the
+	// returned strings are intact (a corrupted config_path would garble these).
+	expected_dist, _ := filepath.join({dir, "frontend/dist"}, context.temp_allocator)
+	expected_entry, _ := filepath.join({dir, "examples/hello"}, context.temp_allocator)
+	expected_out, _ := filepath.join({dir, "build"}, context.temp_allocator)
+	testing.expect_value(t, c.build.frontend_dist, expected_dist)
+	testing.expect_value(t, c.build.odin_entry, expected_entry)
+	testing.expect_value(t, c.build.output_dir, expected_out)
 }
