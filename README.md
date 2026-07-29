@@ -6,44 +6,188 @@ Sleipnir lets you build a native desktop application backend in [Odin](https://o
 while using any Vite-compatible frontend framework. It is inspired by Tauri and Wails,
 but intentionally small and explicit.
 
-## Status: scaffold
+## Status: runnable POC (Linux)
 
-This repository is currently a **scaffold**. The directory structure, the frontend
-SDK, the RPC contract types, and the build workflow are in place; the native Odin
-runtime and the WebView bindings are stubbed with `TODO` markers and **not yet
-implemented**. See [`docs/SLEIPNIR_POC.md`](docs/SLEIPNIR_POC.md) for the full POC spec
-and milestones that fill these in.
+The proof of concept is **implemented and runs on Linux / WebKitGTK**. From Odin it:
 
-Nothing here claims to work that has not been implemented.
+1. opens a native WebKitGTK window;
+2. loads a Vite frontend in development (with HMR);
+3. calls a registered Odin command from JavaScript and returns a typed result;
+4. emits periodic Odin → JS events (`counter:tick`);
+5. serves the embedded `frontend/dist` from a **standalone binary with no Node.js**.
 
-## What the finished POC will prove
+The JS↔Odin bridge, the JSON RPC protocol, the event channel, the embedded-asset
+scheme, and the asset generator are all in place. See
+[`docs/SLEIPNIR_POC.md`](docs/SLEIPNIR_POC.md) for the full spec.
 
-1. Opening a native desktop window from Odin.
-2. Loading a Vite frontend during development.
-3. Embedding the generated Vite `dist` into the production binary.
-4. Calling an Odin procedure from JavaScript and returning a typed result.
-5. Sending an event from Odin to the frontend.
-6. Producing a standalone executable that needs no Node.js at runtime.
+**Platform scope:** the POC targets **Linux only**. macOS (WKWebView) and Windows
+(WebView2) are out of scope for now — but all WebKit/glib symbols stay behind the
+`platform/webview` seam, so those backends can be added without touching the runtime.
+
+## System dependencies
+
+- [Odin](https://odin-lang.org) compiler (developed against `dev-2026-07`)
+- Node.js + npm — for the frontend dev server and production build
+- **WebKitGTK 4.1** development files — `webkit2gtk-4.1` (checked via `pkg-config`)
+- A C++ toolchain (`g++`, `ar`) — to build the vendored WebView into a static lib
+
+Sleipnir vendors [webview/webview](https://github.com/webview/webview) (v0.12.0, MIT)
+under `platform/webview/native/` and compiles the Linux subset into a static
+`libwebview.a` that the Odin bindings `foreign import`. There is no other native
+dependency to install.
+
+## Quick check
+
+Verify the toolchain and native library resolve before running anything:
+
+```bash
+make check   # builds libwebview.a, then type-checks every Odin package
+make test    # runs the Odin test suites (see Testing)
+```
+
+## Development
+
+The dev workflow uses **two terminals** — Sleipnir does not launch Vite for you.
+The Makefile wraps both commands (and the required link flags), so this is all you need:
+
+```bash
+npm --prefix frontend install   # first run only
+
+make dev-frontend   # Terminal 1 — Vite dev server on http://localhost:5173
+make dev-app        # Terminal 2 — builds libwebview.a, then opens the window on the dev URL
+```
+
+The window is pointed at `sleipnir.json`'s `build.devUrl`. Editing
+`frontend/src/main.ts` reflects live in the window over Vite's HMR channel.
+
+`make dev-app` compiles the example with `-define:SLEIPNIR_ASSET_MODE=dev`, which
+selects the dev server as the frontend source at build time (see
+[Dev vs. production](#dev-vs-production)).
+
+<details>
+<summary>Running without the Makefile</summary>
+
+The `-extra-linker-flags` satisfy `libwebview.a`'s WebKitGTK and `libstdc++`
+references — a bare `odin run examples/hello` will **not** link:
+
+```bash
+odin run examples/hello -define:SLEIPNIR_ASSET_MODE=dev \
+  -extra-linker-flags:"$(pkg-config --libs webkit2gtk-4.1) -lstdc++"
+```
+</details>
+
+## Production build
+
+One command produces a standalone executable with the frontend embedded and **no
+Node.js needed at runtime**:
+
+```bash
+make build      # build-frontend → generate → build the embedded binary
+./sleipnir-hello
+```
+
+`make build` runs three steps you can also invoke individually:
+
+1. `make build-frontend` — `vite build` → `frontend/dist`
+2. `make generate` — `tools/asset_generator` embeds `dist` into `generated/assets_generated.odin`
+3. `odin build examples/hello -define:SLEIPNIR_ASSET_MODE=embedded` — the final binary
+
+The embedded binary serves its assets over a custom `sleipnir://` scheme; nothing
+listens on a socket and no dev server is involved.
+
+## Dev vs. production
+
+Which frontend a binary loads is chosen **at compile time** via
+`-define:SLEIPNIR_ASSET_MODE`, so one source tree yields either binary with no
+runtime configuration parsing:
+
+| Mode                 | Frontend source                         | Makefile target |
+| -------------------- | --------------------------------------- | --------------- |
+| `dev`                | Vite dev server at `build.devUrl` (HMR) | `make dev-app`  |
+| `embedded` (default) | compiled-in `dist` over `sleipnir://`   | `make build`    |
+
+## Make targets
+
+| Target           | What it does                                             |
+| ---------------- | -------------------------------------------------------- |
+| `make check`     | Type-check every Odin package                            |
+| `make test`      | Run the Odin test suites                                 |
+| `make dev-frontend` | Start the Vite dev server (Terminal 1)               |
+| `make dev-app`   | Build `libwebview.a`, run the example on the dev server  |
+| `make libwebview`| Build the vendored WebView into `libwebview.a`           |
+| `make build-frontend` | `vite build` → `frontend/dist`                     |
+| `make generate`  | Embed `frontend/dist` into generated Odin source         |
+| `make build`     | Produce the standalone embedded executable               |
+| `make clean`     | Remove `dist`, `node_modules`, and the built binary      |
+
+Every documented command has a target — you never need to remember a bare
+`odin …` invocation.
+
+## RPC example
+
+Frontend:
+
+```ts
+import { invoke, listen } from "./sleipnir";
+
+const result = await invoke<{ message: string }>("greet", { name: "Marcos" });
+console.log(result.message); // "Hello, Marcos from Odin"
+
+const unsubscribe = listen<{ count: number }>("counter:tick", (payload) => {
+  console.log(payload.count);
+});
+```
+
+Odin — register a command handler and emit an event (see `examples/hello/main.odin`):
+
+```odin
+sleipnir.command(app, "greet", greet) // greet: proc(payload: string) -> (string, Maybe(Protocol_Error))
+sleipnir.emit(app, "counter:tick", payload_json)
+```
+
+A handler receives its argument as raw JSON text and returns its result as raw
+JSON text, so it owns its own typed (de)serialisation — the runtime carries no
+per-command schema. Message shapes are defined in
+[`docs/SLEIPNIR_POC.md`](docs/SLEIPNIR_POC.md) and mirrored by `runtime/protocol.odin`.
+
+## Testing
+
+```bash
+make test
+```
+
+`_test.odin` is **not** a special suffix in Odin, so tests live in two places by design:
+
+- **`tests/`** — a sibling package that imports `runtime`, covering the protocol
+  (request parse, deterministic response/error serialisation, event envelope),
+  command dispatch (unknown command, handler error), and asset resolution (exact
+  match, SPA fallback, `..` collapse, genuine 404). Because it imports the runtime
+  it needs the WebKitGTK link flags, which `make test` supplies.
+- **`tools/asset_generator/`** — MIME detection lives in the tool's own
+  `package main` as `@(test)` procs (they coexist with `main`) and run with
+  `odin test tools/asset_generator`, needing no native dependency.
+
+`make test` runs both.
 
 ## Repository structure
 
 ```text
 sleipnir/
 ├── sleipnir.json              # app + build configuration
-├── build.odin                 # thin build-helper placeholder
-├── Makefile                   # dev / production / check commands
+├── Makefile                   # dev / production / check / test commands
 ├── runtime/                   # public Odin runtime (package sleipnir)
 │   ├── app.odin               #   create / run + Config, App, Error
-│   ├── window.odin            #   native window creation
+│   ├── window.odin            #   native window creation + asset-mode wiring
+│   ├── bridge.odin            #   __sleipnir_invoke / __sleipnir_receive glue
 │   ├── commands.odin          #   command registry + dispatch
-│   ├── events.odin            #   Odin -> JS events
-│   ├── protocol.odin          #   JSON RPC request/response types
-│   └── assets.odin            #   embedded asset lookup
+│   ├── events.odin            #   Odin -> JS events (emit)
+│   ├── protocol.odin          #   JSON RPC request/response/event serialisation
+│   └── assets.odin            #   embedded asset lookup (SPA fallback, 404)
 ├── platform/webview/          # native WebView bindings (package webview)
-│   ├── bindings.odin          #   OPEN DECISION: library not yet chosen
-│   └── native/                #   compiled native artifacts
+│   ├── bindings.odin          #   Linux/WebKitGTK backend over libwebview.a
+│   └── native/                #   vendored webview/webview + build_libwebview.sh
 ├── generated/                 # generated code (package generated)
-│   └── assets_generated.odin  #   embedded asset table (empty until built)
+│   └── assets_generated.odin  #   embedded asset table (produced by make generate)
 ├── tools/asset_generator/     # frontend/dist -> Odin source (package main)
 ├── frontend/                  # Vite + vanilla TypeScript example + SDK
 │   ├── src/sleipnir.ts        #   invoke() / listen() SDK
@@ -54,111 +198,27 @@ sleipnir/
 Strict separation is preserved between runtime, platform, generated code, the
 frontend SDK, and examples. Examples must never become runtime dependencies.
 
-## System dependencies
-
-- [Odin](https://odin-lang.org) compiler
-- Node.js + npm (for the frontend dev server and build)
-- A native WebView library **(to be selected)** — WebView2 on Windows,
-  WKWebView on macOS, WebKitGTK on Linux
-
-## Supported / tested platforms
-
-The architecture targets **Linux, macOS and Windows**, with platform-specific
-code isolated under `platform/`. **No platform has been runtime-tested yet** —
-this is a scaffold. The current development OS is Linux.
-
-## Development
-
-Two terminals:
-
-```bash
-# Terminal 1 — frontend dev server (http://localhost:5173)
-cd frontend
-npm install
-npm run dev
-
-# Terminal 2 — the Odin app (once the runtime is implemented)
-odin run examples/hello
-```
-
-Or via the Makefile: `make dev-frontend` and `make dev-app`.
-
-The WebView loads the Vite dev server directly, preserving hot module replacement.
-Sleipnir does not launch Vite for you.
-
-## Production build
-
-```bash
-cd frontend
-npm run build
-
-cd ..
-odin run tools/asset_generator -- frontend/dist generated/assets_generated.odin
-odin build examples/hello -out:sleipnir-hello
-```
-
-Or: `make build`.
-
-## RPC example
-
-Frontend:
-
-```ts
-import { invoke, listen } from "./sleipnir";
-
-const result = await invoke<{ message: string }>("greet", { name: "Marcos" });
-console.log(result.message);
-
-const unsubscribe = listen<{ count: number }>("counter:tick", (payload) => {
-  console.log(payload.count);
-});
-```
-
-Message shapes (JS → Odin, response, and event) are defined in
-[`docs/SLEIPNIR_POC.md`](docs/SLEIPNIR_POC.md) and mirrored by the types in
-`runtime/protocol.odin`.
-
-## Embedded assets
-
-In production the Vite `dist` is embedded into the executable:
-
-```text
-Vite build → frontend/dist → asset generator → generated Odin source → native executable
-```
-
-The generated `generated/assets_generated.odin` exposes an `Embedded_Asset`
-table; `runtime/assets.odin` resolves request paths against it (with SPA
-fallback). No external HTTP server is required at runtime.
-
 ## Architecture
 
 ```text
 Vite frontend
-      │  JSON RPC
+      │  JSON RPC (invoke) + events
       ▼
-Sleipnir runtime
-      │
+Sleipnir runtime  (package sleipnir)
+      │  Asset_Resolver / bind / eval seam
       ▼
-Native WebView
+platform/webview  →  libwebview.a  →  WebKitGTK
       │
       ▼
 Operating system
 ```
 
-## Current limitations
+## Out of scope (POC)
 
-- Native runtime, window creation, command dispatch, events, protocol
-  encoding, and asset embedding are **stubbed**, not implemented.
-- The WebView library is **not yet chosen** (open decision in `bindings.odin`).
-- No platform has been runtime-tested.
-- Typed Odin command handlers are an unresolved design point (the registry
-  currently uses raw-JSON handlers).
-
-## Next milestones
-
-1. Choose and validate the WebView library; implement `platform/webview` bindings.
-2. Implement the JSON protocol (`protocol.odin`) + tests, and open a native window.
-3. Wire command invocation and the `counter:tick` event end to end.
+macOS/Windows backends, plus everything on the brief's "do not add" list — plugin
+systems, installers, auto-updates, system tray, multiple windows, authentication,
+databases, file permissions, mobile, frontend component libraries, complex CLI
+parsing. The platform seam is designed so the other backends can be added later.
 
 ## License
 

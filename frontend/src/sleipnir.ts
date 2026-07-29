@@ -1,11 +1,13 @@
 // Sleipnir frontend SDK.
 //
-// This is the JavaScript side of the RPC contract described in SLEIPNIR_POC.md.
-// It is transport-agnostic on purpose: outgoing messages are handed to a native
-// bridge, and incoming messages arrive through a single global callback the
-// native runtime invokes. The concrete WebView library (and therefore the exact
-// bridge object) is still an open decision, so the bridge lookup below is
-// deliberately defensive.
+// The JavaScript side of the RPC contract in SLEIPNIR_POC.md. The whole bridge
+// surface is two globals the native runtime installs:
+//
+//   window.__sleipnir_invoke(json) -> Promise   request/response (this file's invoke)
+//   window.__sleipnir_receive(json)             Odin -> JS events (this file's receive)
+//
+// invoke() rides the native Promise returned by __sleipnir_invoke: the WebView
+// correlates each call with its response, so there is no hand-rolled id map here.
 
 export interface ResponseMessage {
   id: string;
@@ -21,14 +23,6 @@ export interface EventMessage {
   payload: unknown;
 }
 
-type IncomingMessage = ResponseMessage | EventMessage;
-
-interface Pending {
-  resolve: (value: unknown) => void;
-  reject: (reason: Error) => void;
-}
-
-const pending = new Map<string, Pending>();
 const listeners = new Map<string, Set<(payload: unknown) => void>>();
 
 let nextId = 0;
@@ -37,48 +31,59 @@ function makeId(): string {
   return `request-${nextId}`;
 }
 
-// Locate the native "post message to Odin" function. Common WebView bridges
-// expose one of these; we pick whichever the host provided.
-function postToNative(json: string): void {
+type NativeInvoke = (json: string) => Promise<unknown>;
+
+// Locate the single native function the runtime binds. Missing bridge → a
+// rejected call, so callers see a normal Promise rejection rather than a throw.
+function nativeInvoke(): NativeInvoke {
   const w = window as unknown as Record<string, any>;
-  if (typeof w.__sleipnir_post === "function") {
-    w.__sleipnir_post(json);
-    return;
+  if (typeof w.__sleipnir_invoke === "function") {
+    return w.__sleipnir_invoke.bind(w) as NativeInvoke;
   }
-  // webkit-style bridge (WKWebView / WebKitGTK message handlers).
-  const handler = w.webkit?.messageHandlers?.sleipnir;
-  if (handler && typeof handler.postMessage === "function") {
-    handler.postMessage(json);
-    return;
-  }
-  throw new Error(
-    "Sleipnir native bridge not found. Are you running inside the Sleipnir WebView?",
-  );
+  return () =>
+    Promise.reject(
+      new Error(
+        "Sleipnir native bridge not found. Are you running inside the Sleipnir WebView?",
+      ),
+    );
 }
 
 /**
  * Invoke a registered Odin command and resolve with its typed response payload.
- * Rejects if the command returns a structured error or the bridge is missing.
+ * Rejects with an Error if the command returns a structured error, the request
+ * is malformed, or the bridge is unavailable.
  */
 export function invoke<TResponse>(
   command: string,
   payload?: unknown,
 ): Promise<TResponse> {
   const id = makeId();
-  const message = { id, type: "invoke", command, payload };
+  const request = JSON.stringify({ id, type: "invoke", command, payload });
 
-  return new Promise<TResponse>((resolve, reject) => {
-    pending.set(id, {
-      resolve: resolve as (value: unknown) => void,
-      reject,
-    });
-    try {
-      postToNative(JSON.stringify(message));
-    } catch (err) {
-      pending.delete(id);
-      reject(err instanceof Error ? err : new Error(String(err)));
-    }
-  });
+  // The bound call resolves with the parsed response on success (native status
+  // 0) and rejects with it on error (non-zero). Normalise both into the caller's
+  // typed payload or a thrown Error.
+  return nativeInvoke()(request).then(
+    (resolved) => unwrap<TResponse>(resolved),
+    (rejected) => {
+      throw toError(rejected);
+    },
+  );
+}
+
+function unwrap<T>(value: unknown): T {
+  const response = value as ResponseMessage | undefined;
+  if (response && response.ok) {
+    return response.payload as T;
+  }
+  throw toError(value);
+}
+
+function toError(value: unknown): Error {
+  if (value instanceof Error) return value;
+  const error = (value as Partial<ResponseMessage> | undefined)?.error;
+  if (error) return new Error(`${error.code}: ${error.message}`);
+  return new Error(typeof value === "string" ? value : "Command failed");
 }
 
 /**
@@ -100,34 +105,21 @@ export function listen<TPayload>(
   };
 }
 
-// Single entry point the native runtime calls to deliver responses and events.
-function receive(raw: string | IncomingMessage): void {
-  let message: IncomingMessage;
+// The single entry point the native runtime calls to deliver events. Responses
+// no longer arrive here — the WebView delivers them as the invoke() Promise.
+function receive(raw: string | EventMessage): void {
+  let message: EventMessage;
   try {
-    message = typeof raw === "string" ? (JSON.parse(raw) as IncomingMessage) : raw;
+    message = typeof raw === "string" ? (JSON.parse(raw) as EventMessage) : raw;
   } catch {
     console.error("[sleipnir] dropped malformed message from native:", raw);
     return;
   }
 
-  if (message.type === "response") {
-    const entry = pending.get(message.id);
-    if (!entry) return;
-    pending.delete(message.id);
-    if (message.ok) {
-      entry.resolve(message.payload);
-    } else {
-      const e = message.error;
-      entry.reject(new Error(e ? `${e.code}: ${e.message}` : "Command failed"));
-    }
-    return;
-  }
-
-  if (message.type === "event") {
-    const set = listeners.get(message.event);
-    if (!set) return;
-    for (const handler of set) handler(message.payload);
-  }
+  if (message.type !== "event") return;
+  const set = listeners.get(message.event);
+  if (!set) return;
+  for (const handler of set) handler(message.payload);
 }
 
 // Expose the receiver so the native side can reach it by a stable name.

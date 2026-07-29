@@ -1,0 +1,26 @@
+webview/webview vendored source (headers only)
+
+Upstream:  https://github.com/webview/webview
+Version:   0.12.0
+Commit:    cbbdee44afff22867de9fd88a9fc8350d9bdd399
+License:   MIT (see ./LICENSE)
+
+Scope of this vendored copy
+---------------------------
+Only the C++ header tree under the upstream `core/include/` is vendored — no
+build system, tests, docs, or language bindings. webview/webview is header-only:
+compiling one translation unit that #includes <webview/webview.h> with
+-DWEBVIEW_STATIC yields the whole C API (see ../lib.cc and ../build_libwebview.sh).
+
+The out-of-scope platform backends (macOS/Cocoa, Windows/Edge) are dropped:
+`detail/platform/darwin/**` and `detail/platform/windows/**` are omitted. Their
+backend headers (backends/cocoa_webkit.hh, backends/win32_edge.hh) are kept
+because backends.hh includes all three unconditionally, but their bodies — and
+their includes of the platform sub-headers — sit behind WEBVIEW_PLATFORM_DARWIN /
+WEBVIEW_PLATFORM_WINDOWS guards, so they compile to nothing on Linux. The
+cross-platform seam therefore stays intact: adding macOS or Windows later means
+restoring the matching `detail/platform/<os>/**` subtree from this same commit —
+no runtime rewrite.
+
+To refresh: re-copy `core/include/` from the pinned commit, excluding
+`detail/platform/darwin/**` and `detail/platform/windows/**`.
