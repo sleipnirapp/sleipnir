@@ -20,7 +20,6 @@ App :: struct {
 	config:   Config,
 	commands: map[string]Command_Proc,
 	view:     webview.Instance,
-	// TODO: event sink (Milestone 4).
 }
 
 Error :: enum {
@@ -49,8 +48,12 @@ create :: proc(config: Config) -> (app: ^App, err: Error) {
 
 // Enter the native event loop. Blocks until the window closes, then tears the
 // native WebView down.
+//
+// `app` is intentionally not freed here: run() returns control to the caller,
+// which may still hold references — e.g. the hello example's counter:tick timer
+// thread emits through `app`. The process exits immediately afterwards, so the
+// OS reclaims it; freeing here would dangle those references.
 run :: proc(app: ^App) {
 	webview.run(app.view)
 	webview.destroy(app.view)
-	free(app)
 }

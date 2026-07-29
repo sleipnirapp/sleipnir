@@ -12,6 +12,7 @@ package webview
 // flags are supplied by the build command (see the Makefile) and resolved via
 // pkg-config, so the long, distro-specific library list stays out of the source.
 
+import "base:runtime"
 import "core:c"
 import "core:strings"
 
@@ -35,6 +36,11 @@ Size_Hint :: enum c.int {
 // `respond`; `req` is a JSON array of the JS arguments.
 Bind_Callback :: #type proc "c" (id: cstring, req: cstring, arg: rawptr)
 
+// Callback scheduled onto the run-loop thread by `webview_dispatch`. webview is
+// not thread-safe, so anything touching it from another thread rides this.
+@(private)
+Dispatch_Callback :: #type proc "c" (w: webview_t, arg: rawptr)
+
 foreign import wv "native/libwebview.a"
 
 @(default_calling_convention = "c")
@@ -48,6 +54,8 @@ foreign wv {
 	webview_navigate :: proc(w: webview_t, url: cstring) -> c.int ---
 	webview_bind :: proc(w: webview_t, name: cstring, fn: Bind_Callback, arg: rawptr) -> c.int ---
 	webview_return :: proc(w: webview_t, id: cstring, status: c.int, result: cstring) -> c.int ---
+	webview_eval :: proc(w: webview_t, js: cstring) -> c.int ---
+	webview_dispatch :: proc(w: webview_t, fn: Dispatch_Callback, arg: rawptr) -> c.int ---
 }
 
 // Open a native window sized from the config. `debug` enables the WebKit
@@ -88,6 +96,35 @@ bind :: proc(inst: Instance, name: string, callback: Bind_Callback, arg: rawptr)
 // for JS `undefined`). `id` is passed straight back from the `Bind_Callback`.
 respond :: proc(inst: Instance, id: cstring, status: int, result: string) -> bool {
 	return webview_return(webview_t(inst), id, c.int(status), temp_cstring(result)) == 0
+}
+
+// A pending eval marshalled onto the run-loop thread. Heap-allocated by `eval`
+// and freed by `run_eval_job` once the JavaScript has been evaluated.
+@(private)
+Eval_Job :: struct {
+	js: cstring,
+}
+
+// Evaluate JavaScript in the current page. Safe to call from any thread: because
+// webview is not thread-safe, the work is scheduled onto the run-loop thread via
+// webview_dispatch rather than run inline. The runtime uses this to push
+// Odin -> JS events (ticket 03), which originate on a background timer thread.
+eval :: proc(inst: Instance, js: string) {
+	job := new(Eval_Job)
+	job.js = strings.clone_to_cstring(js)
+	webview_dispatch(webview_t(inst), run_eval_job, job)
+}
+
+// Runs on the run-loop thread. Re-establishes an Odin context (the C caller has
+// none) with the default heap allocator that `eval` allocated against, evaluates
+// the queued JS, then frees the job.
+@(private)
+run_eval_job :: proc "c" (w: webview_t, arg: rawptr) {
+	context = runtime.default_context()
+	job := (^Eval_Job)(arg)
+	webview_eval(w, job.js)
+	delete(job.js)
+	free(job)
 }
 
 // Enter the native event loop; blocks until the window closes.

@@ -92,6 +92,27 @@ serialize_response :: proc(response: Response) -> (data: string, ok: bool) {
 	return strings.to_string(b), true
 }
 
+// Serialise an Odin -> JS event to JSON with keys in a fixed order, matching
+// serialize_response's determinism (see AGENTS.md). `payload` is raw JSON text
+// embedded as a value — exactly like a successful response payload — so an
+// event's emitter owns its own marshalling. Returns ok=false when the payload is
+// not valid JSON, so a malformed event is dropped rather than corrupting the
+// event channel.
+serialize_event :: proc(event: string, payload: string) -> (data: string, ok: bool) {
+	body := payload if payload != "" else "null"
+	if _, parse_err := json.parse_string(body, allocator = context.temp_allocator);
+	   parse_err != .None {
+		return "", false
+	}
+	b := strings.builder_make(context.temp_allocator)
+	strings.write_string(&b, `{"type":"event","event":`)
+	write_json_string(&b, event)
+	strings.write_string(&b, `,"payload":`)
+	strings.write_string(&b, body)
+	strings.write_byte(&b, '}')
+	return strings.to_string(b), true
+}
+
 // Read a string-valued object field, or "" when it is absent or not a string.
 @(private = "file")
 object_string :: proc(obj: json.Object, key: string) -> string {
