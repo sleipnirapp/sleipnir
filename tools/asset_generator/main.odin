@@ -5,16 +5,27 @@ import "core:os"
 import "core:path/filepath"
 import "core:slice"
 import "core:strings"
+import archive "../../archive"
 
-// Asset generator: embeds frontend/dist into generated/assets_generated.odin.
+// Asset generator / packer: embeds frontend/dist into two outputs in the given
+// generated/ directory —
 //
 //   odin run tools/asset_generator -- frontend/dist generated/assets_generated.odin
 //
-// It walks the dist directory, maps each file to a MIME type, and emits an
-// `ASSETS` table whose bytes are pulled in at compile time with `#load`, so the
-// generated source stays small and never lists file contents by hand. The
-// lookup logic (SPA fallback, path normalisation) lives in runtime/assets.odin —
-// generated code is a dumb data table (see AGENTS.md > Generated Code).
+//   * frontend.slpassets      — the deterministic binary archive (see the archive
+//                               package for the format); the real embed.
+//   * assets_archive.odin     — a #load holder that pulls the archive into the
+//                               executable as one byte array.
+//   * assets_generated.odin   — the legacy #load source table (the second arg).
+//
+// The legacy table is transitional: the runtime still reads it, so it is kept
+// here to keep the build green. Ticket 10 parses frontend.slpassets in the
+// runtime and deletes both the legacy table and its emission below.
+//
+// It walks the dist directory, maps each file to a MIME type, sorts by request
+// key for determinism, and packs the bytes. The lookup logic (SPA fallback, path
+// normalisation) lives in runtime/assets.odin — generated code is a dumb data
+// table (see AGENTS.md > Generated Code).
 
 Asset :: struct {
 	key:  string, // request path, e.g. "/assets/index-HASH.js"
@@ -61,7 +72,52 @@ main :: proc() {
 		os.exit(1)
 	}
 
+	// The binary archive + its #load holder land beside the legacy table.
+	output_dir := filepath.dir(output_file)
+	pack_archive(assets[:], output_dir)
+
 	fmt.printfln("generated %s (%d assets)", output_file, len(assets))
+}
+
+// pack_archive reads each asset's bytes, packs them into the deterministic
+// frontend.slpassets archive, and writes the #load holder that embeds it.
+pack_archive :: proc(assets: []Asset, output_dir: string) {
+	inputs := make([]archive.Pack_Input, len(assets))
+	defer delete(inputs)
+	for a, i in assets {
+		data, read_err := os.read_entire_file(a.full, context.allocator)
+		if read_err != nil {
+			fmt.eprintfln("error: could not read %s", a.full)
+			os.exit(1)
+		}
+		inputs[i] = {path = a.key, content_type = mime_type(a.key), data = data}
+	}
+
+	packed, dup, err := archive.encode(inputs)
+	if err == .Duplicate_Path {
+		fmt.eprintfln("error: duplicate asset path %s", dup)
+		os.exit(1)
+	}
+
+	archive_path, _ := filepath.join({output_dir, "frontend.slpassets"})
+	if os.write_entire_file(archive_path, packed) != nil {
+		fmt.eprintfln("error: could not write %s", archive_path)
+		os.exit(1)
+	}
+
+	holder_path, _ := filepath.join({output_dir, "assets_archive.odin"})
+	holder := "package generated\n\n" +
+		"// GENERATED FILE — do not edit by hand.\n" +
+		"//\n" +
+		"// Produced by tools/asset_generator. Holds the embedded .slpassets archive\n" +
+		"// as a single byte array pulled in at compile time with #load. The archive\n" +
+		"// format and its parser live in the archive package; this file is just the\n" +
+		"// embed point.\n\n" +
+		"ARCHIVE := #load(\"frontend.slpassets\")\n"
+	if os.write_entire_file(holder_path, transmute([]u8)holder) != nil {
+		fmt.eprintfln("error: could not write %s", holder_path)
+		os.exit(1)
+	}
 }
 
 // Recursively collect every file under `dir`. `rel` is the path from the dist
