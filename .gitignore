@@ -4,6 +4,9 @@ frontend/dist/
 # Standalone SDK package build output (tsc emits dist/ from src/; source is
 # checked in, the compiled ESM + .d.ts are not)
 frontend/packages/*/dist/
+# Notes example frontend (its own self-contained Vite app; same treatment)
+examples/notes/frontend/node_modules/
+examples/notes/frontend/dist/
 
 # Odin build artifacts
 *.o
@@ -12,6 +15,8 @@ frontend/packages/*/dist/
 *.bin
 sleipnir-hello
 sleipnir-hello.*
+sleipnir-notes
+sleipnir-notes.*
 # `odin run tools/asset_generator` drops its built binary here
 /asset_generator
 # `make cli` builds the CLI binary here
