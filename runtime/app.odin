@@ -1,9 +1,12 @@
 package sleipnir
 
+import webview "../platform/webview"
+
 // Public entry point of the Sleipnir runtime.
 //
-// SCAFFOLD: types and signatures are in place; the native behaviour is not yet
-// implemented. See SLEIPNIR_POC.md for the milestones that fill these in.
+// Milestone 1 opens a native window and shows a static HTML string. `dev_url`
+// and `entry_path` are part of the stable Config surface but are not consumed
+// yet (Milestone 2 loads dev_url; Milestone 6 the embedded entry_path).
 
 Config :: struct {
 	title:      string,
@@ -16,7 +19,8 @@ Config :: struct {
 App :: struct {
 	config:   Config,
 	commands: map[string]Command_Proc,
-	// TODO: native webview handle + event sink.
+	view:     webview.Instance,
+	// TODO: event sink (Milestone 4).
 }
 
 Error :: enum {
@@ -26,14 +30,22 @@ Error :: enum {
 	Not_Implemented,
 }
 
-// Create an application and initialise the native WebView.
+// Create an application and initialise the native WebView. Returns a structured
+// error instead of crashing when the window cannot be created.
 create :: proc(config: Config) -> (app: ^App, err: Error) {
-	// TODO: allocate App, initialise the platform WebView, load dev_url or the
-	// embedded entry_path depending on build mode.
-	return nil, .Not_Implemented
+	app = new(App)
+	app.config = config
+	if e := create_window(app); e != .None {
+		free(app)
+		return nil, e
+	}
+	return app, .None
 }
 
-// Enter the native event loop. Blocks until the window closes.
+// Enter the native event loop. Blocks until the window closes, then tears the
+// native WebView down.
 run :: proc(app: ^App) {
-	// TODO: drive the native WebView run loop.
+	webview.run(app.view)
+	webview.destroy(app.view)
+	free(app)
 }

@@ -9,6 +9,8 @@ frontend/dist/
 *.bin
 sleipnir-hello
 sleipnir-hello.*
+# `odin run tools/asset_generator` drops its built binary here
+/asset_generator
 
 # Built native library (produced by platform/webview/native/build_libwebview.sh
 # from the vendored source; the source is checked in, the artifact is not)
