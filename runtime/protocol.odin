@@ -1,6 +1,7 @@
 package sleipnir
 
 import "core:encoding/json"
+import "core:fmt"
 import "core:strings"
 
 // The JSON RPC protocol shared by JavaScript and Odin. This is the contract;
@@ -9,17 +10,30 @@ import "core:strings"
 // `payload` is carried as raw JSON text on both the request and the response,
 // so a command handler owns the (de)serialisation of its own argument and
 // result types (no framework-wide schema, no hidden marshalling).
+//
+// Every wire message carries a `protocol` version as its first key. A request
+// must send the version this runtime speaks; a response and an event are stamped
+// with it. That lets the frontend SDK discover an incompatible runtime (the
+// ticket-07 handshake reads it) and lets this runtime reject a request from an
+// incompatible client rather than mis-decoding it.
+
+// The RPC protocol version. Bump only on a breaking change to the wire shapes
+// below. This is the single source of truth: the serialisers stamp it and
+// parse_request validates against it, so the version lives in exactly one place.
+PROTOCOL_VERSION :: 1
 
 Request :: struct {
-	id:      string,
-	type:    string, // "invoke"
-	command: string,
-	payload: string, // raw JSON, decoded per-command
+	protocol: int,
+	id:       string,
+	type:     string, // "invoke"
+	command:  string,
+	payload:  string, // raw JSON, decoded per-command
 }
 
 Protocol_Error :: struct {
 	code:    string,
 	message: string,
+	details: json.Value, // optional structured context; a nil value is omitted from the wire
 }
 
 Response :: struct {
@@ -30,22 +44,62 @@ Response :: struct {
 	error:   Maybe(Protocol_Error),
 }
 
-// Parse an incoming JavaScript message. Never crashes on malformed input: any
-// decode failure or shape mismatch returns ok=false. The parse tree is built in
-// the temp allocator; the returned strings are cloned into `context.allocator`
-// so the Request outlives that tree.
-parse_request :: proc(data: string) -> (request: Request, ok: bool) {
-	value, err := json.parse_string(data, allocator = context.temp_allocator)
-	if err != .None {
-		return {}, false
+// Parse and validate an incoming JavaScript message as an invoke request. Never
+// crashes on malformed or hostile input: every rejection returns ok=false with a
+// structured Protocol_Error naming the failure, so the bridge answers with an
+// error response instead of panicking.
+//
+// Validation runs in a fixed order and stops at the first failure:
+//
+//   - the envelope must be a JSON object (else INVALID_MESSAGE);
+//   - it must carry a numeric `protocol` version — absent/non-numeric is
+//     INVALID_MESSAGE, a value this runtime does not speak is PROTOCOL_MISMATCH;
+//   - `type` must be "invoke" (else INVALID_MESSAGE);
+//   - `id` must be a non-empty string (AGENTS.md: every invocation is identifiable).
+//
+// An absent `command` is allowed through — it dispatches to UNKNOWN_COMMAND, so a
+// missing command is one uniform failure rather than two. The parse tree is built
+// in the temp allocator; on the success path the returned strings are cloned into
+// context.allocator so the Request outlives it. Nothing is cloned on a rejection
+// path, so a rejected message allocates nothing lasting.
+parse_request :: proc(data: string) -> (request: Request, err: Protocol_Error, ok: bool) {
+	value, parse_err := json.parse_string(data, allocator = context.temp_allocator)
+	if parse_err != .None {
+		return {}, Protocol_Error{code = "INVALID_MESSAGE", message = "could not parse the RPC request"}, false
 	}
 	obj, is_obj := value.(json.Object)
 	if !is_obj {
-		return {}, false
+		return {}, Protocol_Error{code = "INVALID_MESSAGE", message = "the RPC request must be a JSON object"}, false
 	}
 
-	request.id = strings.clone(object_string(obj, "id"))
-	request.type = strings.clone(object_string(obj, "type"))
+	version, has_version := object_int(obj, "protocol")
+	if !has_version {
+		return {}, Protocol_Error{code = "INVALID_MESSAGE", message = "the RPC request is missing its protocol version"}, false
+	}
+	if version != PROTOCOL_VERSION {
+		return {}, Protocol_Error {
+				code = "PROTOCOL_MISMATCH",
+				message = fmt.tprintf(
+					"unsupported protocol version %d (this runtime speaks %d)",
+					version,
+					PROTOCOL_VERSION,
+				),
+			}, false
+	}
+
+	if object_string(obj, "type") != "invoke" {
+		return {}, Protocol_Error{code = "INVALID_MESSAGE", message = `the RPC request type must be "invoke"`}, false
+	}
+
+	id := object_string(obj, "id")
+	if id == "" {
+		return {}, Protocol_Error{code = "INVALID_MESSAGE", message = "the RPC request is missing its id"}, false
+	}
+
+	// Valid: clone the fields that must outlive the temporary parse tree.
+	request.protocol = int(version)
+	request.id = strings.clone(id)
+	request.type = strings.clone("invoke")
 	request.command = strings.clone(object_string(obj, "command"))
 
 	// Re-serialise the payload subtree back to raw JSON text so per-command
@@ -55,7 +109,7 @@ parse_request :: proc(data: string) -> (request: Request, ok: bool) {
 			request.payload = text
 		}
 	}
-	return request, true
+	return request, {}, true
 }
 
 // Serialise a successful or error response to JSON. Keys are written in a fixed
@@ -65,7 +119,9 @@ parse_request :: proc(data: string) -> (request: Request, ok: bool) {
 // only when the payload is not valid JSON.
 serialize_response :: proc(response: Response) -> (data: string, ok: bool) {
 	b := strings.builder_make(context.temp_allocator)
-	strings.write_string(&b, `{"id":`)
+	strings.write_string(&b, `{"protocol":`)
+	strings.write_int(&b, PROTOCOL_VERSION)
+	strings.write_string(&b, `,"id":`)
 	write_json_string(&b, response.id)
 	strings.write_string(&b, `,"type":"response","ok":`)
 	strings.write_string(&b, response.ok ? "true" : "false")
@@ -75,6 +131,17 @@ serialize_response :: proc(response: Response) -> (data: string, ok: bool) {
 		write_json_string(&b, err.code)
 		strings.write_string(&b, `,"message":`)
 		write_json_string(&b, err.message)
+		// Optional structured details, embedded as a JSON value (not a quoted
+		// string). Absent details (nil) simply omit the key, so a bare
+		// code/message error keeps its original shape. Determinism holds: details
+		// always follow message, before the closing brace.
+		if err.details != nil {
+			if text, unparse_err := json.unparse(err.details, allocator = context.temp_allocator);
+			   unparse_err == nil {
+				strings.write_string(&b, `,"details":`)
+				strings.write_string(&b, text)
+			}
+		}
 		strings.write_byte(&b, '}')
 	} else {
 		payload := response.payload if response.payload != "" else "null"
@@ -105,12 +172,44 @@ serialize_event :: proc(event: string, payload: string) -> (data: string, ok: bo
 		return "", false
 	}
 	b := strings.builder_make(context.temp_allocator)
-	strings.write_string(&b, `{"type":"event","event":`)
+	strings.write_string(&b, `{"protocol":`)
+	strings.write_int(&b, PROTOCOL_VERSION)
+	strings.write_string(&b, `,"type":"event","event":`)
 	write_json_string(&b, event)
 	strings.write_string(&b, `,"payload":`)
 	strings.write_string(&b, body)
 	strings.write_byte(&b, '}')
 	return strings.to_string(b), true
+}
+
+// Dev-only protocol diagnostics. Compiled out of production (embedded) builds via
+// the ticket-03 ASSET_MODE build switch, so no internal protocol detail is written
+// there; dev builds (SLEIPNIR_ASSET_MODE=dev) get useful stderr context. This
+// never touches the wire — production error responses carry only the code and
+// message the runtime chose to expose (AGENTS.md; brief line 455).
+@(private)
+debug_log :: proc(format: string, args: ..any) {
+	when ASSET_MODE == "dev" {
+		fmt.eprintfln(format, ..args)
+	}
+}
+
+// Read a numeric object field as an integer, accepting both the JSON integer and
+// float encodings (the parser may produce either for a whole number). Returns
+// ok=false when the key is absent or is not a number.
+@(private = "file")
+object_int :: proc(obj: json.Object, key: string) -> (value: i64, ok: bool) {
+	v, has := obj[key]
+	if !has {
+		return 0, false
+	}
+	#partial switch n in v {
+	case json.Integer:
+		return n, true
+	case json.Float:
+		return i64(n), true
+	}
+	return 0, false
 }
 
 // Read a string-valued object field, or "" when it is absent or not a string.
