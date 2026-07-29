@@ -39,6 +39,7 @@ check: libwebview        ## Type-check every Odin package
 	odin check runtime -no-entry-point
 	odin check platform/webview -no-entry-point
 	odin check archive -no-entry-point
+	odin check config -no-entry-point
 	odin check generated -no-entry-point
 	odin check tools/asset_generator
 	odin check examples/hello
@@ -52,6 +53,9 @@ test: libwebview generate ## Run the Odin tests
 	odin test tools/asset_generator
 	# The archive packer has no native dependency, so it runs without link flags.
 	odin test archive
+	# The config loader is a plain CLI-side package (no runtime/native import), so
+	# it also runs without link flags.
+	odin test config
 	# The lifecycle memory tests reach package-private clone/free helpers, so they
 	# live inside the runtime package itself and run headless (no window opened).
 	odin test runtime $(ODIN_LDFLAGS)
