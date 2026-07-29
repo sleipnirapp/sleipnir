@@ -141,13 +141,14 @@ const unsubscribe = listen<{ count: number }>("counter:tick", (payload) => {
 Odin — register a command handler and emit an event (see `examples/hello/main.odin`):
 
 ```odin
-sleipnir.command(app, "greet", greet) // greet: proc(payload: string) -> (string, Maybe(Protocol_Error))
-sleipnir.emit(app, "counter:tick", payload_json)
+sleipnir.command(app, "greet", greet) // greet: proc(^Command_Context, Greet_Request) -> (Greet_Response, Command_Error)
+sleipnir.emit(app, "counter:tick", Tick{count = 1}) // typed payload, marshalled by the runtime
 ```
 
-A handler receives its argument as raw JSON text and returns its result as raw
-JSON text, so it owns its own typed (de)serialisation — the runtime carries no
-per-command schema. Message shapes are defined in
+A command handler receives its argument as raw JSON text and returns its result
+as raw JSON text, so it owns its own typed (de)serialisation — the runtime carries
+no per-command schema. Events go the other way: `emit` takes a typed Odin value
+and marshals it for you. Message shapes are defined in
 [`docs/SLEIPNIR_POC.md`](docs/SLEIPNIR_POC.md) and mirrored by `runtime/protocol.odin`.
 
 ## Testing
@@ -176,7 +177,7 @@ sleipnir/
 ├── sleipnir.json              # app + build configuration
 ├── Makefile                   # dev / production / check / test commands
 ├── runtime/                   # public Odin runtime (package sleipnir)
-│   ├── app.odin               #   create / run + Config, App, Error
+│   ├── app.odin               #   lifecycle: create / run / close / destroy + App_Config, App, Error
 │   ├── window.odin            #   native window creation + asset-mode wiring
 │   ├── bridge.odin            #   __sleipnir_invoke / __sleipnir_receive glue
 │   ├── commands.odin          #   command registry + dispatch
