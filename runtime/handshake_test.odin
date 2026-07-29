@@ -1,0 +1,34 @@
+package sleipnir
+
+import "core:testing"
+
+// Handshake wiring (handshake.odin). These reach the package-private
+// register_builtins — the exact call create makes — so they prove the built-in is
+// registered and dispatchable through the ordinary command pipeline, headless (no
+// window). The payload shape itself is pinned in the sibling tests package.
+
+@(test)
+register_builtins_registers_the_handshake_command :: proc(t: ^testing.T) {
+	app := App{commands = make(map[string]Command_Entry)}
+	defer delete(app.commands)
+
+	register_builtins(&app)
+
+	_, found := app.commands[RUNTIME_INFO_COMMAND]
+	testing.expect(t, found)
+}
+
+@(test)
+dispatching_the_handshake_returns_the_runtime_info :: proc(t: ^testing.T) {
+	app := App{commands = make(map[string]Command_Entry)}
+	defer delete(app.commands)
+	register_builtins(&app)
+
+	response := dispatch(&app, Request{id = "h", command = RUNTIME_INFO_COMMAND})
+	testing.expect(t, response.ok)
+	testing.expect_value(
+		t,
+		response.payload,
+		`{"protocolVersion":1,"runtimeVersion":"0.1.0","mode":"embedded","platform":"linux"}`,
+	)
+}
