@@ -7,6 +7,13 @@
 WEBKIT_PKG  := webkit2gtk-4.1
 ODIN_LDFLAGS := -extra-linker-flags:"$(shell pkg-config --libs $(WEBKIT_PKG)) -lstdc++"
 
+# The dialogs capability links the GTK file/message dialogs (platform/dialogs)
+# alongside the WebView, so its tests need the gtk-3.0 libraries in addition to
+# WebKit. One combined pkg-config line keeps the distro-specific list out of the
+# source, matching ODIN_LDFLAGS.
+GTK_PKG      := gtk+-3.0
+DIALOG_LDFLAGS := -extra-linker-flags:"$(shell pkg-config --libs $(WEBKIT_PKG) $(GTK_PKG)) -lstdc++"
+
 .PHONY: dev-frontend dev-app build-frontend generate libwebview build cli check test test-frontend clean
 
 # --- Development (two terminals) ---
@@ -44,6 +51,8 @@ cli:                     ## Build the `sleipnir` CLI binary (config-driven build
 check: libwebview        ## Type-check every Odin package
 	odin check runtime -no-entry-point
 	odin check platform/webview -no-entry-point
+	odin check platform/dialogs -no-entry-point
+	odin check dialogs -no-entry-point
 	odin check archive -no-entry-point
 	odin check config -no-entry-point
 	odin check generated -no-entry-point
@@ -69,6 +78,11 @@ test: libwebview generate ## Run the Odin tests
 	# The lifecycle memory tests reach package-private clone/free helpers, so they
 	# live inside the runtime package itself and run headless (no window opened).
 	odin test runtime $(ODIN_LDFLAGS)
+	# The dialogs capability links GTK (platform/dialogs) and the WebView seam, so
+	# it needs the combined flags. The test itself opens no dialog — it exercises
+	# the pure filter translation headless — but linking it proves the GTK bindings
+	# resolve against the real libraries.
+	odin test dialogs $(DIALOG_LDFLAGS)
 
 test-frontend:           ## Run the standalone frontend SDK unit tests (Node built-in runner)
 	# The @sleipnir/api package (frontend/packages/api) is a workspace of the

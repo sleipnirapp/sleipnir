@@ -66,7 +66,9 @@ foreign wv {
 	webview_get_native_handle :: proc(w: webview_t, kind: c.int) -> rawptr ---
 }
 
-// webview_get_native_handle kind selector for the WebKitWebView* (webview.h).
+// webview_get_native_handle kind selectors (webview.h webview_native_handle_kind_t).
+@(private)
+UI_WINDOW :: c.int(0) // top-level window: GtkWindow* on the WebKitGTK backend
 @(private)
 BROWSER_CONTROLLER :: c.int(2)
 
@@ -221,6 +223,15 @@ scheme_handler :: proc "c" (request: rawptr, user_data: rawptr) {
 	webkit_uri_scheme_request_finish(request, stream, i64(len(data)), ct)
 	delete(ct)
 	g_object_unref(stream)
+}
+
+// The native top-level window handle (GtkWindow* on this backend), or nil if the
+// WebView cannot supply it. Returned as an opaque rawptr so no GTK type crosses
+// this seam: sibling capabilities (e.g. dialogs) hand it back to their own
+// platform backend to parent a modal dialog. UI-thread-only, like every other
+// WebView operation.
+native_window :: proc(inst: Instance) -> rawptr {
+	return webview_get_native_handle(webview_t(inst), UI_WINDOW)
 }
 
 // Bind a native callback to a new global JS function `name`. `arg` is handed
