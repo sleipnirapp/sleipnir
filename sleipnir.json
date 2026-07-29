@@ -1,0 +1,15 @@
+{
+  "productName": "Sleipnir Hello",
+  "identifier": "dev.sleipnir.hello",
+  "build": {
+    "devUrl": "http://localhost:5173",
+    "frontendDist": "./frontend/dist",
+    "assetMode": "embedded"
+  },
+  "window": {
+    "title": "Sleipnir Hello",
+    "width": 1000,
+    "height": 700,
+    "resizable": true
+  }
+}

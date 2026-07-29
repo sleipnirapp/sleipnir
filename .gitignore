@@ -1,0 +1,15 @@
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# Odin build artifacts
+*.o
+*.obj
+*.exe
+*.bin
+sleipnir-hello
+sleipnir-hello.*
+
+# OS / editor
+.DS_Store
+*.swp
