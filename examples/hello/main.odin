@@ -10,6 +10,11 @@ import sleipnir "../../runtime"
 // The canonical Sleipnir example. A registered `greet` command is invoked from
 // the frontend's "Call Odin" button and its typed response is displayed.
 
+// Dev-vs-embedded switch, chosen at compile time so one binary serves both. The
+// Makefile passes `-define:SLEIPNIR_ASSET_MODE=dev` for the two-terminal dev run;
+// a bare `odin build` defaults to embedded (the standalone production binary).
+ASSET_MODE :: #config(SLEIPNIR_ASSET_MODE, "embedded")
+
 Greet_Request :: struct {
 	name: string,
 }
@@ -87,6 +92,7 @@ main :: proc() {
 		height     = 700,
 		dev_url    = "http://localhost:5173",
 		entry_path = "/index.html",
+		asset_mode = ASSET_MODE == "dev" ? sleipnir.Asset_Mode.Dev : sleipnir.Asset_Mode.Embedded,
 	})
 	if err != .None {
 		panic("Could not create Sleipnir application")

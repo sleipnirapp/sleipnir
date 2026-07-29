@@ -1,3 +1,4 @@
+import "./style.css";
 import { invoke, listen, isDev } from "./sleipnir";
 
 interface GreetResponse {

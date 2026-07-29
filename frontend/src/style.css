@@ -1,0 +1,17 @@
+/* A minimal stylesheet so the production build emits a real CSS asset. It proves
+   the sleipnir:// scheme serves text/css alongside the JS bundle and index.html
+   (Milestone 6). Kept intentionally small — this is a POC, not a design system. */
+
+:root {
+  color-scheme: light dark;
+}
+
+body {
+  margin: 0;
+  background: #fafafa;
+}
+
+#mode {
+  font-variant: small-caps;
+  color: #444;
+}

@@ -14,10 +14,16 @@ package webview
 
 import "base:runtime"
 import "core:c"
+import "core:fmt"
 import "core:strings"
 
 // Opaque native WebView handle held by the runtime.
 Instance :: distinct rawptr
+
+// The runtime supplies this to `register_asset_scheme` so the platform scheme
+// handler can turn a request path into bytes without the runtime ever seeing a
+// WebKit type. `ok=false` means a genuine miss — the handler answers not-found.
+Asset_Resolver :: #type proc(path: string, arg: rawptr) -> (data: []u8, content_type: string, ok: bool)
 
 @(private)
 webview_t :: distinct rawptr
@@ -56,6 +62,63 @@ foreign wv {
 	webview_return :: proc(w: webview_t, id: cstring, status: c.int, result: cstring) -> c.int ---
 	webview_eval :: proc(w: webview_t, js: cstring) -> c.int ---
 	webview_dispatch :: proc(w: webview_t, fn: Dispatch_Callback, arg: rawptr) -> c.int ---
+	webview_get_native_handle :: proc(w: webview_t, kind: c.int) -> rawptr ---
+}
+
+// webview_get_native_handle kind selector for the WebKitWebView* (webview.h).
+@(private)
+BROWSER_CONTROLLER :: c.int(2)
+
+// G_IO_ERROR_NOT_FOUND from gio — the error code a missing static asset finishes
+// its request with (a real WebKit not-found, not an empty body).
+@(private)
+G_IO_ERROR_NOT_FOUND :: c.int(1)
+
+// WebKitGTK / GLib symbols the production asset scheme needs. They ride the same
+// pkg-config link line as libwebview (webkit2gtk-4.1 transitively pulls in
+// gio/gobject/glib) and stay behind this seam so no WebKit or glib type reaches
+// the runtime — the runtime only ever hands us an Asset_Resolver.
+foreign import webkit "system:webkit2gtk-4.1"
+foreign import gio "system:gio-2.0"
+foreign import gobject "system:gobject-2.0"
+foreign import glib "system:glib-2.0"
+
+@(default_calling_convention = "c")
+foreign webkit {
+	webkit_web_view_get_context :: proc(web_view: rawptr) -> rawptr ---
+	webkit_web_context_register_uri_scheme :: proc(ctx: rawptr, scheme: cstring, callback: Scheme_Callback, user_data: rawptr, destroy: rawptr) ---
+	webkit_uri_scheme_request_get_path :: proc(request: rawptr) -> cstring ---
+	webkit_uri_scheme_request_finish :: proc(request: rawptr, stream: rawptr, stream_length: i64, content_type: cstring) ---
+	webkit_uri_scheme_request_finish_error :: proc(request: rawptr, error: rawptr) ---
+}
+
+@(default_calling_convention = "c")
+foreign gio {
+	g_memory_input_stream_new_from_data :: proc(data: rawptr, len: int, destroy: rawptr) -> rawptr ---
+	g_io_error_quark :: proc() -> u32 ---
+}
+
+@(default_calling_convention = "c")
+foreign gobject {
+	g_object_unref :: proc(obj: rawptr) ---
+}
+
+@(default_calling_convention = "c")
+foreign glib {
+	g_error_new_literal :: proc(domain: u32, code: c.int, message: cstring) -> rawptr ---
+	g_error_free :: proc(error: rawptr) ---
+}
+
+@(private)
+Scheme_Callback :: #type proc "c" (request: rawptr, user_data: rawptr)
+
+// Carries the runtime's resolver across the C scheme handler. Allocated once by
+// register_asset_scheme and handed to WebKit as the scheme's user_data; the
+// scheme lives until the process exits, so it is never freed.
+@(private)
+Scheme_Context :: struct {
+	resolver: Asset_Resolver,
+	arg:      rawptr,
 }
 
 // Open a native window sized from the config. `debug` enables the WebKit
@@ -82,6 +145,61 @@ set_html :: proc(inst: Instance, html: string) {
 // error page asynchronously, so the caller cannot detect that here.
 navigate :: proc(inst: Instance, url: string) -> bool {
 	return webview_navigate(webview_t(inst), temp_cstring(url)) == 0
+}
+
+// Register the production `sleipnir://` URI scheme so the embedded frontend is
+// served in-process from `resolver`, with no HTTP server and no Node.js. Reaches
+// the WebKitWebContext through the native WebView handle and installs a C handler
+// that streams the resolver's bytes; a resolver miss becomes a real not-found.
+//
+// Call after `open` (the WebView, and thus its handle and context, exist as soon
+// as webview_create returns) and before navigating to a sleipnir:// URL. Returns
+// ok=false if the native handle or context is unavailable, so the caller can
+// surface a structured error instead of navigating to a dead scheme.
+register_asset_scheme :: proc(inst: Instance, resolver: Asset_Resolver, arg: rawptr) -> bool {
+	handle := webview_get_native_handle(webview_t(inst), BROWSER_CONTROLLER)
+	if handle == nil {
+		return false
+	}
+	ctx := webkit_web_view_get_context(handle)
+	if ctx == nil {
+		return false
+	}
+	sc := new(Scheme_Context) // program-lifetime; the scheme outlives every request
+	sc.resolver = resolver
+	sc.arg = arg
+	webkit_web_context_register_uri_scheme(ctx, "sleipnir", scheme_handler, sc, nil)
+	return true
+}
+
+// Runs on the run-loop thread with C calling convention (no Odin context), once
+// per sleipnir:// request. It re-establishes a context, asks the runtime resolver
+// for the path's bytes, and either streams them back or finishes the request with
+// a real not-found error. Each resolution is logged so a headless run can verify
+// the embedded assets loaded (pixel screenshots are unavailable on this box).
+@(private)
+scheme_handler :: proc "c" (request: rawptr, user_data: rawptr) {
+	context = runtime.default_context()
+	sc := (^Scheme_Context)(user_data)
+	path := string(webkit_uri_scheme_request_get_path(request))
+	data, content_type, ok := sc.resolver(path, sc.arg)
+	if !ok {
+		fmt.eprintfln("[sleipnir] asset %q -> not found", path)
+		err := g_error_new_literal(g_io_error_quark(), G_IO_ERROR_NOT_FOUND, "sleipnir: asset not found")
+		webkit_uri_scheme_request_finish_error(request, err)
+		g_error_free(err)
+		return
+	}
+	fmt.eprintfln("[sleipnir] asset %q -> hit (%s, %d bytes)", path, content_type, len(data))
+
+	// The bytes are the compiled-in []u8 (program lifetime), so a nil destroy is
+	// safe. WebKit takes its own ref on the stream and copies content_type, so we
+	// release both once finish returns.
+	stream := g_memory_input_stream_new_from_data(raw_data(data), len(data), nil)
+	ct := strings.clone_to_cstring(content_type)
+	webkit_uri_scheme_request_finish(request, stream, i64(len(data)), ct)
+	delete(ct)
+	g_object_unref(stream)
 }
 
 // Bind a native callback to a new global JS function `name`. `arg` is handed

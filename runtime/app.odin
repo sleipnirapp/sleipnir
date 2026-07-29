@@ -4,9 +4,17 @@ import webview "../platform/webview"
 
 // Public entry point of the Sleipnir runtime.
 //
-// The window is pointed at `dev_url` (Milestone 2, the Vite dev server).
-// `entry_path` is part of the stable Config surface but is not consumed yet
-// (Milestone 6 loads it from the embedded production assets).
+// `asset_mode` chooses where the window loads its frontend from: `.Dev` points at
+// the Vite dev server (`dev_url`, with HMR); `.Embedded` serves the compiled-in
+// production assets over the sleipnir:// scheme, starting at `entry_path`.
+
+// Where the window loads its frontend from. The zero value is `.Dev` so a Config
+// built without setting it defaults to the dev server (and fails loudly if none
+// is configured) rather than silently expecting embedded assets.
+Asset_Mode :: enum {
+	Dev      = 0,
+	Embedded,
+}
 
 Config :: struct {
 	title:      string,
@@ -14,6 +22,7 @@ Config :: struct {
 	height:     int,
 	dev_url:    string,
 	entry_path: string,
+	asset_mode: Asset_Mode,
 }
 
 App :: struct {
@@ -26,6 +35,8 @@ Error :: enum {
 	None = 0,
 	Webview_Init_Failed,
 	Dev_Url_Load_Failed,
+	Asset_Scheme_Failed,
+	Asset_Load_Failed,
 	Not_Implemented,
 }
 
