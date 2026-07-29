@@ -27,8 +27,8 @@ libwebview:              ## Build the vendored webview/webview into a static lib
 build-frontend:          ## Build the Vite frontend into frontend/dist
 	npm --prefix frontend run build
 
-generate: build-frontend ## Embed frontend/dist into generated Odin source
-	odin run tools/asset_generator -- frontend/dist generated/assets_generated.odin
+generate: build-frontend ## Pack frontend/dist into the embedded .slpassets archive
+	odin run tools/asset_generator -- frontend/dist generated
 
 build: generate libwebview ## Produce the standalone executable (embedded assets)
 	odin build examples/hello -define:SLEIPNIR_ASSET_MODE=embedded -out:sleipnir-hello $(ODIN_LDFLAGS)

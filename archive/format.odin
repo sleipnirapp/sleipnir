@@ -150,3 +150,142 @@ encode :: proc(
 
 	return buf, "", .None
 }
+
+// A parsed archive. `blob` is the raw bytes decode was handed (the compiled-in
+// `.slpassets`); it is BORROWED, not copied — every entry's `path`/`content_type`
+// string and every asset's bytes slice directly into it, so `blob` must outlive
+// the Archive. `entries` is the only allocation decode makes and is sorted by
+// path (so `find` can binary-search); free it with `free_archive`.
+Archive :: struct {
+	blob:    []u8,
+	entries: []Asset_Entry,
+}
+
+Decode_Error :: enum {
+	None,
+	Bad_Magic,           // not a .slpassets archive
+	Unsupported_Version, // a format this build cannot read
+	Truncated,           // the declared header/index/string table runs past the blob
+	Corrupt,             // a span or offset is out of bounds, or entries are not strictly ordered
+}
+
+// decode parses a `.slpassets` blob into an Archive. It never panics on malformed
+// input — every offset and span is bounds-checked before use — so a corrupt or
+// tampered embed surfaces as a structured error instead of a crash. The blob is
+// borrowed (see Archive); the returned `entries` slice is owned by the caller and
+// released with `free_archive` using the same allocator. On any error `entries` is
+// nil and nothing is allocated.
+decode :: proc(
+	blob: []u8,
+	allocator := context.allocator,
+) -> (
+	arc: Archive,
+	err: Decode_Error,
+) {
+	if len(blob) < HEADER_SIZE {
+		return {}, .Truncated
+	}
+	if string(blob[0:MAGIC_SIZE]) != MAGIC {
+		return {}, .Bad_Magic
+	}
+	version, _ := endian.get_u32(blob[8:12], .Little)
+	if version != FORMAT_VERSION {
+		return {}, .Unsupported_Version
+	}
+	count, _ := endian.get_u32(blob[12:16], .Little)
+	string_size, _ := endian.get_u32(blob[16:20], .Little)
+
+	// Lay out the sections and confirm each fits inside the blob BEFORE allocating
+	// `entries`, so an archive claiming an absurd entry count is rejected as
+	// Truncated rather than driving a huge allocation. All math is u64 (a u32 count
+	// times RECORD_SIZE cannot overflow u64).
+	index_start := u64(HEADER_SIZE)
+	string_start := index_start + u64(count) * u64(RECORD_SIZE)
+	data_start := string_start + u64(string_size)
+	if data_start > u64(len(blob)) {
+		return {}, .Truncated
+	}
+
+	entries := make([]Asset_Entry, int(count), allocator)
+
+	for i in 0 ..< int(count) {
+		r := blob[index_start + u64(i) * u64(RECORD_SIZE):]
+		path_off, _ := endian.get_u32(r[0:4], .Little)
+		path_len, _ := endian.get_u32(r[4:8], .Little)
+		ctype_off, _ := endian.get_u32(r[8:12], .Little)
+		ctype_len, _ := endian.get_u32(r[12:16], .Little)
+		data_off, _ := endian.get_u64(r[16:24], .Little)
+		stored, _ := endian.get_u64(r[24:32], .Little)
+		original, _ := endian.get_u64(r[32:40], .Little)
+		compression := r[40]
+
+		// String spans must lie inside the string table; data spans inside the data
+		// section. Any violation means a corrupt archive.
+		if u64(path_off) + u64(path_len) > u64(string_size) ||
+		   u64(ctype_off) + u64(ctype_len) > u64(string_size) ||
+		   data_off < data_start ||
+		   data_off + stored > u64(len(blob)) {
+			delete(entries, allocator)
+			return {}, .Corrupt
+		}
+		if compression != u8(Compression.None) || stored != original {
+			// Only Compression.None exists this milestone, so stored must equal
+			// original; anything else is a format this build cannot trust.
+			delete(entries, allocator)
+			return {}, .Corrupt
+		}
+
+		ps := string_start + u64(path_off)
+		cs := string_start + u64(ctype_off)
+		entries[i] = Asset_Entry {
+			path          = string(blob[ps:ps + u64(path_len)]),
+			content_type  = string(blob[cs:cs + u64(ctype_len)]),
+			offset        = data_off,
+			stored_size   = stored,
+			original_size = original,
+			compression   = Compression(compression),
+		}
+
+		// Entries are written sorted and de-duplicated by encode; require it on read
+		// so `find`'s binary search is sound and a tampered/duplicated index is caught.
+		if i > 0 && entries[i - 1].path >= entries[i].path {
+			delete(entries, allocator)
+			return {}, .Corrupt
+		}
+	}
+
+	return Archive{blob = blob, entries = entries}, .None
+}
+
+// find looks up an entry by exact path. Entries are sorted, so this is a binary
+// search — no linear scan over the table per request.
+find :: proc(arc: Archive, path: string) -> (entry: Asset_Entry, ok: bool) {
+	lo, hi := 0, len(arc.entries)
+	for lo < hi {
+		mid := lo + (hi - lo) / 2
+		p := arc.entries[mid].path
+		switch {
+		case p == path:
+			return arc.entries[mid], true
+		case p < path:
+			lo = mid + 1
+		case:
+			hi = mid
+		}
+	}
+	return {}, false
+}
+
+// bytes returns the stored bytes for `entry` — a slice into the archive's blob, no
+// copy and no decompression (Compression.None this milestone, so stored == original).
+bytes :: proc(arc: Archive, entry: Asset_Entry) -> []u8 {
+	return arc.blob[entry.offset:][:entry.stored_size]
+}
+
+// free_archive releases the entry index allocated by decode with the same
+// allocator. The blob is borrowed and is not freed here (the caller owns it).
+// Safe on a zero Archive (delete of a nil slice is a no-op).
+free_archive :: proc(arc: ^Archive, allocator := context.allocator) {
+	delete(arc.entries, allocator)
+	arc.entries = nil
+}

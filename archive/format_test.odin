@@ -141,3 +141,115 @@ empty_input_is_a_valid_archive :: proc(t: ^testing.T) {
 	count, _ := endian.get_u32(packed[12:16], .Little)
 	testing.expect_value(t, count, u32(0))
 }
+
+// --- Parser (ticket 10): decode is the runtime-side read path for the format the
+// encoder writes above. These share the archive package so the round-trip is one
+// source of truth. ---
+
+@(test)
+decode_round_trips_encode :: proc(t: ^testing.T) {
+	inputs := sample_inputs()
+	packed, _, enc_err := encode(inputs)
+	defer delete(packed)
+	testing.expect_value(t, enc_err, Encode_Error.None)
+
+	arc, dec_err := decode(packed)
+	defer free_archive(&arc)
+	testing.expect_value(t, dec_err, Decode_Error.None)
+	testing.expect_value(t, len(arc.entries), len(inputs))
+
+	// Every input path resolves and its bytes + metadata come back exactly.
+	for in_asset in inputs {
+		entry, ok := find(arc, in_asset.path)
+		testing.expectf(t, ok, "decoded archive should contain %q", in_asset.path)
+		testing.expect_value(t, entry.content_type, in_asset.content_type)
+		testing.expect_value(t, entry.stored_size, u64(len(in_asset.data)))
+		testing.expect_value(t, entry.original_size, u64(len(in_asset.data)))
+		testing.expect_value(t, entry.compression, Compression.None)
+		testing.expect(t, slice.equal(bytes(arc, entry), in_asset.data), "asset bytes must round-trip")
+	}
+}
+
+@(test)
+find_locates_and_misses :: proc(t: ^testing.T) {
+	packed, _, _ := encode(sample_inputs())
+	defer delete(packed)
+	arc, _ := decode(packed)
+	defer free_archive(&arc)
+
+	_, hit := find(arc, "/assets/app.css")
+	testing.expect(t, hit, "an existing path should be found")
+	_, miss := find(arc, "/assets/missing.js")
+	testing.expect(t, !miss, "a missing path should not be found")
+}
+
+@(test)
+binary_bytes_are_preserved :: proc(t: ^testing.T) {
+	// Bytes that are NUL, high-bit and control characters must survive the archive
+	// unchanged — the format is byte-transparent, not text.
+	raw := []u8{0x00, 0xFF, 0x80, 0x0A, 0x00, 0x7F, 0xC3, 0x28}
+	inputs := []Pack_Input{{path = "/logo.bin", content_type = "application/octet-stream", data = raw}}
+	packed, _, _ := encode(inputs)
+	defer delete(packed)
+
+	arc, err := decode(packed)
+	defer free_archive(&arc)
+	testing.expect_value(t, err, Decode_Error.None)
+	entry, ok := find(arc, "/logo.bin")
+	testing.expect(t, ok)
+	testing.expect(t, slice.equal(bytes(arc, entry), raw), "binary bytes must be preserved exactly")
+}
+
+@(test)
+decode_rejects_bad_magic :: proc(t: ^testing.T) {
+	packed, _, _ := encode(sample_inputs())
+	defer delete(packed)
+	packed[0] = 'X' // corrupt the magic
+
+	arc, err := decode(packed)
+	defer free_archive(&arc)
+	testing.expect_value(t, err, Decode_Error.Bad_Magic)
+	testing.expect(t, arc.entries == nil, "a rejected decode allocates nothing")
+}
+
+@(test)
+decode_rejects_unsupported_version :: proc(t: ^testing.T) {
+	packed, _, _ := encode(sample_inputs())
+	defer delete(packed)
+	endian.put_u32(packed[8:12], .Little, FORMAT_VERSION + 1)
+
+	arc, err := decode(packed)
+	defer free_archive(&arc)
+	testing.expect_value(t, err, Decode_Error.Unsupported_Version)
+}
+
+@(test)
+decode_rejects_truncation :: proc(t: ^testing.T) {
+	packed, _, _ := encode(sample_inputs())
+	defer delete(packed)
+
+	// Shorter than even a header: Truncated.
+	short, short_err := decode(packed[:HEADER_SIZE - 1])
+	free_archive(&short)
+	testing.expect_value(t, short_err, Decode_Error.Truncated)
+
+	// A header whose declared sections run past the (cut) blob: Truncated.
+	cut, cut_err := decode(packed[:HEADER_SIZE + 1])
+	free_archive(&cut)
+	testing.expect_value(t, cut_err, Decode_Error.Truncated)
+}
+
+@(test)
+decode_rejects_corrupt_offset :: proc(t: ^testing.T) {
+	packed, _, _ := encode(sample_inputs())
+	defer delete(packed)
+
+	// Point the first record's data offset past the end of the archive.
+	rec := packed[HEADER_SIZE:]
+	endian.put_u64(rec[16:24], .Little, u64(len(packed)) + 1000)
+
+	arc, err := decode(packed)
+	defer free_archive(&arc)
+	testing.expect_value(t, err, Decode_Error.Corrupt)
+	testing.expect(t, arc.entries == nil, "a rejected decode allocates nothing")
+}

@@ -2,6 +2,8 @@ package sleipnir
 
 import "core:fmt"
 import "core:strings"
+import "../archive"
+import "../generated"
 import webview "../platform/webview"
 
 // Where the window loads its frontend from, fixed at build time (see App_Config's
@@ -50,12 +52,21 @@ set_size :: proc(app: ^App, width, height: int) {
 	webview.set_size(app.view, width, height, app.config.resizable)
 }
 
-// Serve the embedded production assets: register the sleipnir:// scheme (backed by
-// the runtime's asset resolver) and navigate to `entry_path` under it. No dev
-// server, no Node.js — bytes come from the compiled-in table.
+// Serve the embedded production assets: parse the compiled-in `.slpassets` archive,
+// register the sleipnir:// scheme (backed by the runtime's asset resolver over that
+// archive) and navigate to `entry_path` under it. No dev server, no Node.js — bytes
+// come from the single embedded archive. The parsed archive is owned by the ^App and
+// handed to the scheme handler as its resolver arg; free_app_memory releases it.
 @(private)
 load_embedded :: proc(app: ^App) -> Error {
-	if !webview.register_asset_scheme(app.view, resolve_asset, nil) {
+	arc, derr := archive.decode(generated.ARCHIVE, app.allocator)
+	if derr != .None {
+		fmt.eprintfln("[sleipnir] embedded asset archive is invalid: %v", derr)
+		return .Asset_Archive_Invalid
+	}
+	app.assets = arc
+
+	if !webview.register_asset_scheme(app.view, resolve_asset, &app.assets) {
 		fmt.eprintln("[sleipnir] failed to register the sleipnir:// asset scheme")
 		return .Asset_Scheme_Failed
 	}

@@ -4,6 +4,7 @@ import "core:fmt"
 import "core:mem"
 import "core:strings"
 import "core:sync"
+import "../archive"
 import webview "../platform/webview"
 
 // Public entry point of the Sleipnir runtime.
@@ -74,8 +75,9 @@ App :: struct {
 	config:    App_Config,
 	commands:  map[string]Command_Entry,
 	view:      webview.Instance,
-	allocator: mem.Allocator, // captured at create; frees every App-owned allocation
-	state:     Lifecycle,     // accessed atomically; guards post-shutdown operations
+	assets:    archive.Archive, // parsed embedded assets (embedded mode only); resolver arg
+	allocator: mem.Allocator,   // captured at create; frees every App-owned allocation
+	state:     Lifecycle,       // accessed atomically; guards post-shutdown operations
 }
 
 Error :: enum {
@@ -83,6 +85,7 @@ Error :: enum {
 	Webview_Init_Failed,
 	Dev_Url_Load_Failed,
 	Asset_Scheme_Failed,
+	Asset_Archive_Invalid, // the compiled-in .slpassets archive could not be parsed
 	Asset_Load_Failed,
 	Invalid_State, // an operation was called from the wrong lifecycle state (e.g. run() after shutdown)
 	Not_Implemented,
@@ -189,5 +192,7 @@ free_app_memory :: proc(app: ^App) {
 	delete(app.config.dev_url, app.allocator)
 	delete(app.config.entry_path, app.allocator)
 	delete(app.commands)
+	// No-op when the assets were never parsed (dev mode never fills app.assets).
+	archive.free_archive(&app.assets, app.allocator)
 	free(app, app.allocator)
 }
