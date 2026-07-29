@@ -13,14 +13,14 @@ Embedded_Asset :: struct {
 
 ASSETS := []Embedded_Asset{
 	{
-		path         = "/assets/index-4gUG3cJb.js",
+		path         = "/assets/index-CRjm5uXM.js",
 		content_type = "text/javascript",
-		data         = #load("../frontend/dist/assets/index-4gUG3cJb.js"),
+		data         = #load("../frontend/dist/assets/index-CRjm5uXM.js"),
 	},
 	{
-		path         = "/assets/index-CubarnmN.css",
+		path         = "/assets/index-Dw4idTC5.css",
 		content_type = "text/css",
-		data         = #load("../frontend/dist/assets/index-CubarnmN.css"),
+		data         = #load("../frontend/dist/assets/index-Dw4idTC5.css"),
 	},
 	{
 		path         = "/index.html",

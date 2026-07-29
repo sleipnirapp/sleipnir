@@ -7,7 +7,7 @@
 WEBKIT_PKG  := webkit2gtk-4.1
 ODIN_LDFLAGS := -extra-linker-flags:"$(shell pkg-config --libs $(WEBKIT_PKG)) -lstdc++"
 
-.PHONY: dev-frontend dev-app build-frontend generate libwebview build check test clean
+.PHONY: dev-frontend dev-app build-frontend generate libwebview build check test test-frontend clean
 
 # --- Development (two terminals) ---
 
@@ -49,6 +49,16 @@ test: libwebview generate ## Run the Odin tests
 	# `package main` and runs without any native dependency.
 	odin test tests $(ODIN_LDFLAGS)
 	odin test tools/asset_generator
+	# The lifecycle memory tests reach package-private clone/free helpers, so they
+	# live inside the runtime package itself and run headless (no window opened).
+	odin test runtime $(ODIN_LDFLAGS)
+
+test-frontend:           ## Run the standalone frontend SDK unit tests (Node built-in runner)
+	# The @sleipnir/api package (frontend/packages/api) is a workspace of the
+	# frontend; its `test` script compiles the SDK and runs Node's --test against
+	# the built ESM. Kept separate from `test` so the Odin suite never depends on a
+	# Node install; run both when touching the SDK.
+	npm --prefix frontend run test:sdk
 
 clean:
 	rm -rf frontend/dist frontend/node_modules sleipnir-hello
