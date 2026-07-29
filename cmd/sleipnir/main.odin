@@ -13,15 +13,17 @@ import "core:os"
 // Subcommands:
 //
 //   sleipnir build [project]   Produce the standalone embedded executable.
+//   sleipnir dev   [project]   Run the developer loop (dev server + watch/rebuild).
 //
 // `project` is an optional path to a sleipnir.json file or to the directory
-// containing one; it defaults to ./sleipnir.json. The `dev` subcommand shares
-// this entry point and is added by a sibling ticket.
+// containing one; it defaults to ./sleipnir.json.
 
 USAGE :: `sleipnir — build tool for Sleipnir applications
 
 usage:
     sleipnir build [project]    build the standalone embedded executable
+    sleipnir dev   [project]    start the dev server, launch the app, and
+                                rebuild + restart it as Odin sources change
 
     project   path to a sleipnir.json file, or a directory containing one
               (default: ./sleipnir.json)
@@ -35,17 +37,9 @@ main :: proc() {
 
 	switch os.args[1] {
 	case "build":
-		rest := os.args[2:]
-		if len(rest) > 1 {
-			fmt.eprintln("error: build takes at most one project argument")
-			fmt.eprint(USAGE)
-			os.exit(2)
-		}
-		project := "sleipnir.json"
-		if len(rest) == 1 {
-			project = rest[0]
-		}
-		os.exit(run_build(project))
+		os.exit(run_build(project_arg("build")))
+	case "dev":
+		os.exit(run_dev(project_arg("dev")))
 	case "-h", "--help", "help":
 		fmt.print(USAGE)
 		os.exit(0)
@@ -54,4 +48,20 @@ main :: proc() {
 		fmt.eprint(USAGE)
 		os.exit(2)
 	}
+}
+
+// project_arg resolves the single optional project argument shared by `build`
+// and `dev`: it defaults to ./sleipnir.json and rejects extra arguments with a
+// usage error. `command` names the subcommand in that error.
+project_arg :: proc(command: string) -> string {
+	rest := os.args[2:]
+	if len(rest) > 1 {
+		fmt.eprintfln("error: %s takes at most one project argument", command)
+		fmt.eprint(USAGE)
+		os.exit(2)
+	}
+	if len(rest) == 1 {
+		return rest[0]
+	}
+	return "sleipnir.json"
 }

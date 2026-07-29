@@ -47,7 +47,32 @@ make test    # runs the Odin test suites (see Testing)
 
 ## Development
 
-The dev workflow uses **two terminals** — Sleipnir does not launch Vite for you.
+### One command: `sleipnir dev`
+
+The `sleipnir` CLI drives the whole dev loop from `sleipnir.json`:
+
+```bash
+make cli                 # build the ./sleipnir CLI (first run only)
+./sleipnir dev           # start the dev server, launch the app, watch + rebuild
+```
+
+`sleipnir dev` reads `sleipnir.json`, starts the frontend dev server via
+`build.beforeDevCommand`, waits until `build.devUrl` accepts connections, compiles
+the app with `-define:SLEIPNIR_ASSET_MODE=dev` and launches it, then watches the
+project's `*.odin` sources and **rebuilds + restarts the app** on every change.
+Frontend edits reload over Vite's HMR — the CLI never touches them. `Ctrl-C` tears
+down the app and the dev server together.
+
+Scope (kept small on purpose): the file watch is mtime polling (not inotify) and
+any `.odin` change rebuilds the whole app; readiness is a TCP connect to
+`devUrl`. If `beforeDevCommand` is empty, `sleipnir dev` does **not** start Vite —
+it says so and waits for `devUrl` while you start the frontend yourself. The
+sibling `./sleipnir build` produces the standalone embedded binary (see
+[Production build](#production-build)).
+
+### Two terminals (low-level)
+
+The raw workflow uses **two terminals** — here Sleipnir does not launch Vite for you.
 The Makefile wraps both commands (and the required link flags), so this is all you need:
 
 ```bash
@@ -112,6 +137,7 @@ runtime configuration parsing:
 | ---------------- | -------------------------------------------------------- |
 | `make check`     | Type-check every Odin package                            |
 | `make test`      | Run the Odin test suites                                 |
+| `make cli`       | Build the `sleipnir` CLI (`sleipnir dev` / `build`)      |
 | `make dev-frontend` | Start the Vite dev server (Terminal 1)               |
 | `make dev-app`   | Build `libwebview.a`, run the example on the dev server  |
 | `make libwebview`| Build the vendored WebView into `libwebview.a`           |
