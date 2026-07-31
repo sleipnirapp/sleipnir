@@ -31,7 +31,7 @@ runtime_info_marshals_to_the_wire_contract :: proc(t: ^testing.T) {
 	testing.expect_value(
 		t,
 		string(data),
-		`{"protocolVersion":1,"runtimeVersion":"0.1.0","mode":"embedded","platform":"linux"}`,
+		`{"protocolVersion":1,"runtimeVersion":"0.3.0-alpha","mode":"embedded","platform":"linux"}`,
 	)
 }
 
