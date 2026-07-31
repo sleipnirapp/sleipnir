@@ -89,7 +89,10 @@ run_build :: proc(project: string) -> int {
 		c.build.frontend_dist,
 		generated_dir,
 	}
-	if !run_command(pack_cmd, project_dir) {
+	// The asset generator is a repo-root dev tool (`tools/asset_generator`), so this
+	// step runs from the CLI's invocation directory rather than the project dir; the
+	// dist and output paths are absolute, so only the tool path depends on the cwd.
+	if !run_command(pack_cmd, ".") {
 		fmt.eprintln("error: asset generation failed")
 		return 1
 	}

@@ -49,7 +49,16 @@ run_generate :: proc(project: string, runtime_dir: string, check: bool) -> int {
 	outdir: string
 	if runtime_dir != "" {
 		action = check ? "runtime-check" : "runtime"
-		outdir = runtime_dir
+		// The generate binary runs with cwd = project_dir, so a relative --runtime
+		// path would resolve there; absolutise it against the CLI's cwd first (it may
+		// not exist yet, so join manually rather than filepath.abs, which stats).
+		if filepath.is_abs(runtime_dir) {
+			outdir = runtime_dir
+		} else {
+			cwd, _ := os.get_working_directory(context.allocator)
+			defer delete(cwd)
+			outdir, _ = filepath.join({cwd, runtime_dir})
+		}
 	} else {
 		action = check ? "app-check" : "app"
 		outdir, _ = filepath.join({project_dir, APP_SLICE_SUBDIR})

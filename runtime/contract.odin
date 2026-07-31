@@ -243,7 +243,12 @@ build_spec :: proc(app: ^App, meta: App_Meta, scope: Spec_Scope) -> contract.Spe
 	// Tasks (application only).
 	if scope == .All || scope == .App {
 		tasks := make([dynamic]contract.Task_Spec, context.allocator)
-		task_events := []string{TASK_EVENT_STARTED, TASK_EVENT_PROGRESS, TASK_EVENT_COMPLETED, TASK_EVENT_FAILED, TASK_EVENT_CANCELLED}
+		// Heap-allocate the lifecycle-event list so it outlives this proc's frame
+		// (a stack literal would dangle in the returned Spec).
+		task_events := slice.clone(
+			[]string{TASK_EVENT_STARTED, TASK_EVENT_PROGRESS, TASK_EVENT_COMPLETED, TASK_EVENT_FAILED, TASK_EVENT_CANCELLED},
+			context.allocator,
+		)
 		for name, entry in app.tasks {
 			append(&tasks, contract.Task_Spec{name = name, req_info = entry.req_info, res_info = entry.res_info, events = task_events})
 		}

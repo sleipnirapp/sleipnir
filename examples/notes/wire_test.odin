@@ -47,7 +47,36 @@ note_response_wire_shape :: proc(t: ^testing.T) {
 
 @(test)
 export_response_wire_shape :: proc(t: ^testing.T) {
-	expect_keys(t, Export_Response{path = "/tmp/x.md", exported = true}, {"path", "exported"})
+	// Export is data-only now: a JSON string the frontend writes via fs.writeText.
+	expect_keys(t, Export_Response{content = "[]"}, {"content"})
+	expect_keys(t, Export_Item{title = "T", content = "B"}, {"title", "content"})
+}
+
+@(test)
+import_report_wire_shape :: proc(t: ^testing.T) {
+	res := Import_Report {
+		added     = 2,
+		skipped   = 1,
+		warnings  = {{source = "entry 3", code = .Invalid_Entry, message = "bad"}},
+		cancelled = false,
+	}
+	expect_keys(t, res, {"added", "skipped", "warnings", "cancelled"})
+	expect_keys(t, res.warnings[0], {"source", "code", "message"})
+}
+
+@(test)
+import_request_decodes_from_frontend_json :: proc(t: ^testing.T) {
+	// The discriminated request the frontend sends via tasks.start("notes:import").
+	// Import_Source is an enum: its numeric wire value maps to the generated TS enum.
+	req: Import_Request
+	testing.expect_value(
+		t,
+		json.unmarshal_string(`{"source":1,"path":"/tmp/notes","authId":"auth-1"}`, &req, allocator = context.temp_allocator),
+		nil,
+	)
+	testing.expect_value(t, req.source, Import_Source.Markdown_Directory)
+	testing.expect_value(t, req.path, "/tmp/notes")
+	testing.expect_value(t, req.auth_id, "auth-1")
 }
 
 @(test)
