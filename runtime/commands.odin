@@ -172,6 +172,7 @@ dispatch :: proc(app: ^App, request: Request) -> Response {
 			command    = request.command,
 			view       = app.view,
 			user_state = app.user_state,
+			app        = app,
 		}
 		result, cap_err := cap_entry.adapter(cap_entry.handler, &ctx, request.payload)
 		if err, is_err := cap_err.?; is_err {

@@ -84,6 +84,7 @@ check: libwebview        ## Type-check every Odin package
 	odin check platform/clipboard -no-entry-point
 	odin check clipboard -no-entry-point
 	odin check capabilities -no-entry-point
+	odin check capabilities/filesystem -no-entry-point
 	odin check archive -no-entry-point
 	odin check config -no-entry-point
 	odin check generated -no-entry-point
@@ -125,6 +126,10 @@ test: libwebview generate ## Run the Odin tests
 	# so it links the combined GTK + WebView flags. Its tests are headless (filter
 	# translation + registration metadata); linking proves the GTK/GDK symbols resolve.
 	odin test capabilities $(GTK_LDFLAGS)
+	# The scoped filesystem capability is stdlib-only (no GTK, no WebView), so its
+	# security units — traversal, symlink escape, selected-path grants, binary
+	# round-trip — run headless with no link flags at all.
+	odin test capabilities/filesystem
 	# The Notes example's store is a pure domain + SQLite package (no runtime/GTK),
 	# so its deterministic units run headless against an in-memory database, linking
 	# only libsqlite3.

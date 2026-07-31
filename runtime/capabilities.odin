@@ -72,6 +72,11 @@ Capability_Context :: struct {
 	command:    string,
 	view:       webview.Instance, // native window for dialogs/clipboard
 	user_state: rawptr,           // application-owned state (F3), nil until set
+	// The owning application. Capability handlers are trusted runtime code, so the
+	// filesystem capability reaches its declared scopes (app.capability_config), the
+	// $APP_* identifier (app.config.identifier) and the temporary-auth store through
+	// this. dialogs/clipboard ignore it and use `view`/`user_state`.
+	app:        ^App,
 }
 
 // Uniform adapter stored per capability — parallel to Command_Adapter but over the
@@ -213,6 +218,25 @@ permission_granted :: proc(cfg: Capability_Config, permission: string) -> bool {
 		return len(cfg.fs_read) > 0
 	case "filesystem.write":
 		return len(cfg.fs_write) > 0
+	case "filesystem.authorize":
+		// Coarse gate for the dynamic user-selected authorization pair: granted when
+		// the app declares $USER_SELECTED for either mode. The handler refines this
+		// per requested access (a read grant needs $USER_SELECTED in fs_read, etc.).
+		return scopes_have_user_selected(cfg.fs_read) || scopes_have_user_selected(cfg.fs_write)
+	}
+	return false
+}
+
+// Whether a scope list declares the $USER_SELECTED token (with or without a
+// trailing glob suffix), which gates dynamic per-path authorization (S5).
+@(private)
+scopes_have_user_selected :: proc(scopes: []string) -> bool {
+	for scope in scopes {
+		base := strings.trim_suffix(scope, "/**")
+		base = strings.trim_suffix(base, "/*")
+		if base == "$USER_SELECTED" {
+			return true
+		}
 	}
 	return false
 }

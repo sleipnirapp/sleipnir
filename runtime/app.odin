@@ -57,6 +57,11 @@ App_Config :: struct {
 	debug:      bool, // open the WebKit inspector (development aid)
 	dev_url:    string,
 	entry_path: string,
+	// Application identifier, e.g. "com.example.notes" (ticket S4). Used to derive
+	// the per-application $APP_DATA / $APP_CONFIG / $APP_CACHE filesystem roots under
+	// the platform XDG directories. Only required when the app declares an $APP_*
+	// filesystem scope; an app that uses only $USER_SELECTED may leave it empty.
+	identifier: string,
 	// Application-owned state (ticket F3). A caller-owned pointer to any Odin value
 	// the application wants its command/capability/task handlers to reach. The
 	// runtime NEVER copies, serialises or frees it — the caller owns its lifetime and
@@ -97,6 +102,14 @@ App :: struct {
 	task_records:          map[string]^Task_Record,
 	task_mutex:            sync.Mutex,
 	next_task_id:          int,
+	// Temporary user-selected filesystem authorizations (ticket S5). A synchronized,
+	// never-persisted store of grants minted by sleipnir:fs:authorize-path and
+	// consulted by the filesystem capability's containment check. Kept separate from
+	// the static capability_config scopes; every entry is revoked at shutdown. See
+	// fs_auth.odin.
+	fs_auth:               map[string]Fs_Auth_Entry,
+	fs_auth_mutex:         sync.Mutex,
+	next_auth_id:          int,
 }
 
 Error :: enum {
@@ -125,6 +138,7 @@ create :: proc(config: App_Config) -> (app: ^App, err: Error) {
 	app.events = make(map[string]Event_Entry, allocator)
 	app.tasks = make(map[string]Task_Entry, allocator)
 	app.task_records = make(map[string]^Task_Record, allocator)
+	app.fs_auth = make(map[string]Fs_Auth_Entry, allocator)
 	// The caller-owned state pointer is carried verbatim (F3): never copied or freed.
 	app.user_state = config.state
 	app.state = .Created
@@ -171,6 +185,9 @@ run :: proc(app: ^App) -> Error {
 	// guarantee (X6). Only then publish Closed.
 	sync.atomic_store(&app.state, .Closing)
 	shutdown_tasks(app)
+	// Revoke every temporary user-selected authorization AFTER the task workers are
+	// joined — a worker could still be reading through a grant until then (S5/X6).
+	fs_auth_revoke_all(app)
 	sync.atomic_store(&app.state, .Closed)
 	return .None
 }
@@ -223,6 +240,7 @@ clone_config :: proc(config: App_Config, allocator: mem.Allocator) -> App_Config
 	c.title = strings.clone(config.title, allocator)
 	c.dev_url = strings.clone(config.dev_url, allocator)
 	c.entry_path = strings.clone(config.entry_path, allocator)
+	c.identifier = strings.clone(config.identifier, allocator)
 	return c
 }
 
@@ -233,6 +251,10 @@ free_app_memory :: proc(app: ^App) {
 	delete(app.config.title, app.allocator)
 	delete(app.config.dev_url, app.allocator)
 	delete(app.config.entry_path, app.allocator)
+	delete(app.config.identifier, app.allocator)
+	// Free every remaining temporary authorization (shutdown already revoked them in
+	// the run() path; this covers the no-run() teardown) and the store map.
+	fs_auth_free(app)
 	delete(app.commands)
 	delete(app.capabilities)
 	delete(app.events)

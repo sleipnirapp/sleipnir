@@ -88,6 +88,11 @@ Task_Context :: struct {
 	id:         string,
 	user_state: rawptr,
 	record:     ^Task_Record,
+	// The owning application. A task body that performs capability-gated filesystem
+	// work (the Notes import reads through a temporary authorization) passes this to
+	// the filesystem package, which needs the app's scopes and auth store. Progress
+	// and cancellation still go through the accessors above, not through `app`.
+	app:        ^App,
 }
 
 // Whether cancellation has been requested. A cooperative handler polls this and
@@ -358,7 +363,7 @@ run_task_worker :: proc(t: ^thread.Thread) {
 	sync.atomic_store(&record.status, Task_Status.Running)
 	emit(app, TASK_EVENT_STARTED, Task_Info{id = record.id, name = record.name, status = "running"})
 
-	tctx := Task_Context{id = record.id, user_state = app.user_state, record = record}
+	tctx := Task_Context{id = record.id, user_state = app.user_state, record = record, app = app}
 	result, err := record.entry.adapter(record.entry.handler, &tctx, record.request_json)
 
 	if e, is_err := err.?; is_err {
