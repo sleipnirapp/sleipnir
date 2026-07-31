@@ -2,7 +2,7 @@
 // bodies are user content, and textContent keeps them from ever being parsed as
 // markup. No framework, no virtual DOM (AGENTS.md: framework-agnostic).
 
-import { SleipnirError } from "@sleipnir/api";
+import { SleipnirError } from "@sleipnir/runtime";
 
 export function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,

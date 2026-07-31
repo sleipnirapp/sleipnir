@@ -1,5 +1,6 @@
 package sleipnir
 
+import "base:runtime"
 import "core:encoding/json"
 import "core:fmt"
 import "core:sync"
@@ -22,7 +23,8 @@ import "core:sync"
 // ownership rule). Kept a struct so fields can be added later without changing
 // every handler signature.
 Command_Context :: struct {
-	command: string,
+	command:    string,
+	user_state: rawptr, // application-owned state (F3); recover it with sleipnir.state(ctx, ^T)
 }
 
 // Structured error a command handler returns. A zero-value Command_Error (empty
@@ -35,12 +37,11 @@ Command_Context :: struct {
 // detail: the whole struct crosses to production JavaScript (AGENTS.md; brief
 // line 376).
 //
-// Reserved codes the runtime itself raises — INVALID_MESSAGE, PROTOCOL_MISMATCH,
-// UNKNOWN_COMMAND, INVALID_REQUEST, INTERNAL_ERROR — let the frontend distinguish
-// framework failures from an application's own codes (see the six classes the SDK
-// maps in frontend/src/sleipnir.ts). PROTOCOL_MISMATCH and INVALID_MESSAGE are the
-// protocol-envelope failures raised in protocol.odin/bridge.odin. Application
-// handlers should use their own codes and avoid the reserved set.
+// Reserved wire codes the runtime itself raises — PROTOCOL_ERROR, UNKNOWN_COMMAND,
+// SERIALIZATION_FAILED, INTERNAL_ERROR, plus the capability/fs/task codes — are the
+// single-source Error_Code enum in errors.odin (X5). They let the frontend tell
+// framework failures apart from an application's own codes. Application handlers
+// should use their own codes and avoid the reserved Error_Code set.
 Command_Error :: struct {
 	code:    string,
 	message: string,
@@ -64,9 +65,14 @@ Command_Adapter :: proc(handler: rawptr, ctx: ^Command_Context, payload: string)
 // that handler's types. The rawptr round-trip of a proc value is well-defined in
 // Odin — a proc value is a pointer — and is the single type-erasure in the
 // pipeline; dispatch tests cover that a recovered handler is actually invoked.
+// req_info/res_info are captured at registration (F2 type-source) so the headless
+// generate walk can describe each command's wire types with no runtime reflection
+// on the dispatch path. dispatch() itself only ever reads handler + adapter.
 Command_Entry :: struct {
-	handler: rawptr,
-	adapter: Command_Adapter,
+	handler:  rawptr,
+	adapter:  Command_Adapter,
+	req_info: ^runtime.Type_Info,
+	res_info: ^runtime.Type_Info,
 }
 
 // Register a typed command handler under `name` on `app`.
@@ -91,8 +97,20 @@ command :: proc(
 		fmt.eprintfln("[sleipnir] command %q ignored: register commands before run()", name)
 		return
 	}
+	// The reserved sleipnir: namespace belongs to runtime capabilities and internal
+	// runtime commands; an application command may never claim it (RESERVED_NAMESPACE).
+	// register_builtins toggles internal_registration to register the runtime's own
+	// reserved names through this same path.
+	if !app.internal_registration && is_reserved_name(name) {
+		fmt.eprintfln("[sleipnir] command %q ignored: RESERVED_NAMESPACE (the %q prefix is reserved)", name, RESERVED_PREFIX)
+		return
+	}
 	if name in app.commands {
-		fmt.eprintfln("[sleipnir] command %q ignored: already registered", name)
+		fmt.eprintfln("[sleipnir] command %q ignored: DUPLICATE_COMMAND", name)
+		return
+	}
+	if name in app.capabilities {
+		fmt.eprintfln("[sleipnir] command %q ignored: name already registered as a capability", name)
 		return
 	}
 
@@ -107,7 +125,7 @@ command :: proc(
 		req: Req
 		if payload != "" {
 			if err := json.unmarshal_string(payload, &req, allocator = context.temp_allocator); err != nil {
-				return "", command_error("INVALID_REQUEST", "could not decode the command request payload")
+				return "", runtime_error(.PROTOCOL_ERROR, "could not decode the command request payload")
 			}
 		}
 
@@ -118,43 +136,83 @@ command :: proc(
 
 		data, marshal_err := json.marshal(res, allocator = context.temp_allocator)
 		if marshal_err != nil {
-			return "", command_error("INTERNAL_ERROR", "could not encode the command response payload")
+			return "", runtime_error(.SERIALIZATION_FAILED, "could not encode the command response payload")
 		}
 		return string(data), nil
 	}
 
-	app.commands[name] = Command_Entry{handler = rawptr(handler), adapter = adapter}
+	app.commands[name] = Command_Entry {
+		handler  = rawptr(handler),
+		adapter  = adapter,
+		req_info = type_info_of(Req),
+		res_info = type_info_of(Res),
+	}
 }
 
 // Dispatch a parsed request to its registered command. Unregistered commands
 // return a structured UNKNOWN_COMMAND error; a handler's structured error is
 // surfaced as an error response. Never panics — every path returns a Response.
 dispatch :: proc(app: ^App, request: Request) -> Response {
+	// Reserved task-control commands are routed first: unlike an app command handler
+	// they need the ^App (task registry + worker threads), so they are handled here
+	// rather than through the type-erased command registry. They are not
+	// permission-gated (tasks are not in the capability config).
+	if is_task_command(request.command) {
+		return handle_task_command(app, request)
+	}
+
+	// Capabilities are checked first: they share the RPC name space with commands
+	// (a name is unique across both registries), and every capability call funnels
+	// through this one choke point, so raw invoke cannot bypass the gate.
+	if cap_entry, is_cap := app.capabilities[request.command]; is_cap {
+		if deny, denied := authorize(app, cap_entry).?; denied {
+			return error_response(request.id, request.command, deny)
+		}
+		ctx := Capability_Context {
+			command    = request.command,
+			view       = app.view,
+			user_state = app.user_state,
+			app        = app,
+		}
+		result, cap_err := cap_entry.adapter(cap_entry.handler, &ctx, request.payload)
+		if err, is_err := cap_err.?; is_err {
+			return error_response(request.id, request.command, err)
+		}
+		return Response{id = request.id, type = "response", ok = true, payload = result}
+	}
+
 	entry, found := app.commands[request.command]
 	if !found {
 		return error_response(
 			request.id,
-			command_error("UNKNOWN_COMMAND", fmt.tprintf("no command registered under %q", request.command)),
+			request.command,
+			runtime_error(.UNKNOWN_COMMAND, fmt.tprintf("no command registered under %q", request.command)),
 		)
 	}
 
-	ctx := Command_Context{command = request.command}
+	ctx := Command_Context{command = request.command, user_state = app.user_state}
 	result, cmd_err := entry.adapter(entry.handler, &ctx, request.payload)
 	if err, is_err := cmd_err.?; is_err {
-		return error_response(request.id, err)
+		return error_response(request.id, request.command, err)
 	}
 	return Response{id = request.id, type = "response", ok = true, payload = result}
 }
 
-// Build an error Response from a Command_Error, carrying its code, message and
-// optional details. Ticket 06 owns the wire contract; this maps a Command_Error
-// onto today's Protocol_Error shape without duplicating either.
+// Build an error Response from a Command_Error, stamping the `operation` (the
+// command/capability name) centrally here so every dispatched error carries it
+// with zero handler effort (X5). Maps a Command_Error onto the wire Protocol_Error
+// shape without duplicating either.
 @(private)
-error_response :: proc(id: string, err: Command_Error) -> Response {
+error_response :: proc(id, operation: string, err: Command_Error) -> Response {
 	return Response {
 		id = id,
 		type = "response",
 		ok = false,
-		error = Protocol_Error{code = err.code, message = err.message, details = err.details},
+		error = Protocol_Error {
+			code = err.code,
+			message = err.message,
+			operation = operation,
+			details = err.details,
+		},
 	}
 }

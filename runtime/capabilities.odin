@@ -1,0 +1,250 @@
+package sleipnir
+
+import "base:runtime"
+import "core:encoding/json"
+import "core:fmt"
+import "core:strings"
+import "core:sync"
+import webview "../platform/webview"
+
+// Native capabilities (ticket F1 / S1, docs/native-capabilities.md).
+//
+// A native capability is a trusted Odin operation the frontend may invoke ONLY
+// through a reserved, permission-gated RPC command. Capabilities live in their own
+// registry alongside app.commands: they carry metadata commands lack (permission,
+// platform availability, contract types) and, unlike commands, every call is gated
+// by authorize() before any native work runs.
+//
+// The invocation path:
+//
+//	TypeScript API -> typed request -> reserved sleipnir: RPC command
+//	  -> authorize() permission check -> Odin capability handler
+//	  -> platform adapter -> operating system
+//
+// Because a hand-typed `sleipnir:dialog:open-file` reaches the SAME dispatch() as
+// the generated wrapper, raw invoke cannot bypass the gate (AGENTS.md security).
+
+// Reserved RPC namespace. command() refuses any name under this prefix so an
+// application command can never shadow a runtime capability; only capability() and
+// the runtime's internal registration may mint names here.
+RESERVED_PREFIX :: "sleipnir:"
+
+// Whether a native capability is implemented and validated on a platform. Mirrors
+// the AGENTS.md platform states (tested / compiles but not runtime-tested /
+// planned). authorize() requires `.Tested` on the current host before any call.
+Platform_State :: enum {
+	Planned = 0, // seam-ready, not implemented
+	Compiles,    // compiles but not runtime-tested
+	Tested,      // implemented and runtime-tested
+}
+
+// Per-capability platform availability, inspectable and surfaced in the contract.
+Platform_Support :: struct {
+	linux:   Platform_State,
+	macos:   Platform_State,
+	windows: Platform_State,
+}
+
+// The configured capability grants an application declares in sleipnir.json
+// (ticket X1, docs/capabilities.md). Deny-by-default: the zero value grants
+// nothing, so a binary built without generated grants denies every capability.
+// The runtime never parses sleipnir.json — grants are delivered as a value set on
+// the App at create (the delivery mechanism is the CLI's concern, docs
+// application-contract.md). Immutable after startup.
+Capability_Config :: struct {
+	dialog_open:     bool,
+	dialog_save:     bool,
+	clipboard_read:  bool,
+	clipboard_write: bool,
+	// Filesystem scope globs, separate per access mode (read/write never share a
+	// scope). A "$USER_SELECTED" entry gates dynamic per-path authorization (S5);
+	// containment against the concrete scopes is the filesystem capability's job.
+	fs_read:         []string,
+	fs_write:        []string,
+}
+
+// A capability handler's privileged per-invocation context. Distinct from the
+// restricted app Command_Context: capability handlers are trusted runtime code, so
+// they get the native window (for dialogs/clipboard) and the application's own
+// state pointer. Grows for later capabilities (fs scopes S4, auth store S5, task
+// handle S2) without changing the app-facing Command_Context.
+Capability_Context :: struct {
+	command:    string,
+	view:       webview.Instance, // native window for dialogs/clipboard
+	user_state: rawptr,           // application-owned state (F3), nil until set
+	// The owning application. Capability handlers are trusted runtime code, so the
+	// filesystem capability reaches its declared scopes (app.capability_config), the
+	// $APP_* identifier (app.config.identifier) and the temporary-auth store through
+	// this. dialogs/clipboard ignore it and use `view`/`user_state`.
+	app:        ^App,
+}
+
+// Uniform adapter stored per capability — parallel to Command_Adapter but over the
+// privileged Capability_Context. Monomorphized per (Req, Res) at registration.
+Capability_Adapter :: proc(handler: rawptr, ctx: ^Capability_Context, payload: string) -> (result: string, err: Maybe(Command_Error))
+
+// A registered capability, type-erased like a command but carrying the metadata
+// the gate and the contract generator need. req_info/res_info are captured at
+// registration (F2 type-source) so the headless generate walk can describe the
+// wire types without any runtime reflection on the dispatch path.
+Capability_Entry :: struct {
+	handler:    rawptr,
+	adapter:    Capability_Adapter,
+	permission: string,
+	platforms:  Platform_Support,
+	req_info:   ^runtime.Type_Info,
+	res_info:   ^runtime.Type_Info,
+}
+
+// Register a native capability under a reserved `sleipnir:` name. Mirrors
+// command(): valid only before run() (the registry freezes once the loop starts),
+// and a name already claimed by a command or another capability is refused — RPC
+// names are unique across both registries so dispatch() has one owner per name.
+//
+// `permission` is the grant authorize() checks (e.g. "dialog.open"); `platforms`
+// declares where the capability is implemented. The handler is an ordinary typed
+// Odin proc over the privileged Capability_Context.
+capability :: proc(
+	app: ^App,
+	name, permission: string,
+	platforms: Platform_Support,
+	handler: proc(ctx: ^Capability_Context, req: $Req) -> ($Res, Command_Error),
+) {
+	if sync.atomic_load(&app.state) != .Created {
+		fmt.eprintfln("[sleipnir] capability %q ignored: register capabilities before run()", name)
+		return
+	}
+	if name in app.capabilities {
+		fmt.eprintfln("[sleipnir] capability %q ignored: DUPLICATE_CAPABILITY", name)
+		return
+	}
+	if name in app.commands {
+		fmt.eprintfln("[sleipnir] capability %q ignored: name already registered as a command", name)
+		return
+	}
+
+	// Monomorphized per (Req, Res): owns this capability's (de)serialisation. The
+	// shape mirrors the command adapter exactly, but takes the privileged context.
+	adapter :: proc(h: rawptr, ctx: ^Capability_Context, payload: string) -> (string, Maybe(Command_Error)) {
+		typed := cast(proc(ctx: ^Capability_Context, req: Req) -> (Res, Command_Error))(h)
+
+		req: Req
+		if payload != "" {
+			if err := json.unmarshal_string(payload, &req, allocator = context.temp_allocator); err != nil {
+				return "", runtime_error(.PROTOCOL_ERROR, "could not decode the capability request payload")
+			}
+		}
+
+		res, cap_err := typed(ctx, req)
+		if cap_err.code != "" {
+			return "", cap_err
+		}
+
+		data, marshal_err := json.marshal(res, allocator = context.temp_allocator)
+		if marshal_err != nil {
+			return "", runtime_error(.SERIALIZATION_FAILED, "could not encode the capability response payload")
+		}
+		return string(data), nil
+	}
+
+	app.capabilities[name] = Capability_Entry {
+		handler    = rawptr(handler),
+		adapter    = adapter,
+		permission = permission,
+		platforms  = platforms,
+		req_info   = type_info_of(Req),
+		res_info   = type_info_of(Res),
+	}
+}
+
+// The centralized permission check, run inside dispatch() BEFORE any native work.
+// Returns a non-nil Command_Error to deny; nil to allow. Two independent gates:
+//
+//   - platform availability: the capability must be `.Tested` on this host, else
+//     CAPABILITY_UNAVAILABLE (no fake success on unsupported platforms);
+//   - permission grant: the configured capability grants must allow the entry's
+//     required permission, else CAPABILITY_DENIED (deny-by-default).
+//
+// Filesystem scope containment is NOT decided here — authorize() only confirms the
+// read/write mode is declared at all; the filesystem capability checks the
+// concrete path against its scopes and the temporary auth store.
+authorize :: proc(app: ^App, entry: Capability_Entry) -> Maybe(Command_Error) {
+	if !platform_tested(entry.platforms) {
+		return runtime_error(
+			.CAPABILITY_UNAVAILABLE,
+			fmt.tprintf("capability is not available on %s", PLATFORM),
+		)
+	}
+	if !permission_granted(app.capability_config, entry.permission) {
+		return runtime_error(
+			.CAPABILITY_DENIED,
+			fmt.tprintf("the %q capability permission is not granted", entry.permission),
+		)
+	}
+	return nil
+}
+
+// Whether the capability is runtime-tested on the current build's platform.
+@(private)
+platform_tested :: proc(p: Platform_Support) -> bool {
+	when PLATFORM == "linux" {
+		return p.linux == .Tested
+	} else when PLATFORM == "macos" {
+		return p.macos == .Tested
+	} else when PLATFORM == "windows" {
+		return p.windows == .Tested
+	} else {
+		return false
+	}
+}
+
+// Map a required permission string to the configured grant. Filesystem read/write
+// are granted when at least one scope is declared for that mode (the concrete
+// path is checked later by the filesystem capability). Unknown permission names
+// are denied — a capability that names a permission the config model does not know
+// can never be granted.
+@(private)
+permission_granted :: proc(cfg: Capability_Config, permission: string) -> bool {
+	switch permission {
+	case "dialog.open":
+		return cfg.dialog_open
+	case "dialog.save":
+		return cfg.dialog_save
+	case "clipboard.readText":
+		return cfg.clipboard_read
+	case "clipboard.writeText":
+		return cfg.clipboard_write
+	case "filesystem.read":
+		return len(cfg.fs_read) > 0
+	case "filesystem.write":
+		return len(cfg.fs_write) > 0
+	case "filesystem.authorize":
+		// Coarse gate for the dynamic user-selected authorization pair: granted when
+		// the app declares $USER_SELECTED for either mode. The handler refines this
+		// per requested access (a read grant needs $USER_SELECTED in fs_read, etc.).
+		return scopes_have_user_selected(cfg.fs_read) || scopes_have_user_selected(cfg.fs_write)
+	}
+	return false
+}
+
+// Whether a scope list declares the $USER_SELECTED token (with or without a
+// trailing glob suffix), which gates dynamic per-path authorization (S5). Exported
+// so the filesystem capability shares this one definition (it cannot be imported the
+// other way — runtime must not depend on capabilities).
+scopes_have_user_selected :: proc(scopes: []string) -> bool {
+	for scope in scopes {
+		base := strings.trim_suffix(scope, "/**")
+		base = strings.trim_suffix(base, "/*")
+		if base == "$USER_SELECTED" {
+			return true
+		}
+	}
+	return false
+}
+
+// Whether `name` is under the reserved runtime namespace. command() uses this to
+// refuse application registrations that would shadow a runtime capability.
+@(private)
+is_reserved_name :: proc(name: string) -> bool {
+	return strings.has_prefix(name, RESERVED_PREFIX)
+}

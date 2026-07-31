@@ -3,7 +3,14 @@
 // box shares one code path with the plain list — an empty query lists everything —
 // mirroring the store's search()/list() split.
 
-import { exportNotes, listNotes, searchNotes, type NoteSummary } from "../api.ts";
+import {
+  exportNotes,
+  listNotes,
+  searchNotes,
+  startImport,
+  type ImportHandle,
+  type NoteSummary,
+} from "../api.ts";
 import { navigate } from "../router.ts";
 import { button, el, errorMessage, formatTime } from "../dom.ts";
 
@@ -27,6 +34,8 @@ export function renderList(root: HTMLElement): void {
   const bar = el("header", { class: "bar" }, [
     el("h1", { text: "Notes" }),
     el("div", { class: "spacer" }),
+    button("Import JSON…", () => runImport("json", status)),
+    button("Import Markdown…", () => runImport("markdown", status)),
     button("Export…", () => runExport(status)),
     button("New note", () => navigate("#/new"), "primary"),
   ]);
@@ -83,5 +92,39 @@ function runExport(status: HTMLElement): void {
     })
     .catch((err) => {
       status.textContent = `Export failed: ${errorMessage(err)}`;
+    });
+}
+
+// Run an import: pick the source through a native dialog, then track the background
+// task's progress with a live status line and a Cancel button. notes:changed (fired
+// once by the task) triggers the list refresh; here we only report the outcome.
+function runImport(source: "json" | "markdown", status: HTMLElement): void {
+  status.textContent = "Opening…";
+  startImport(source, {
+    onProgress: (done, total) => {
+      status.textContent = total > 0 ? `Importing ${done}/${total}…` : "Importing…";
+    },
+    onDone: (report) => {
+      const parts = [`Imported ${report.added}`, `skipped ${report.skipped}`];
+      if (report.warnings.length > 0) parts.push(`${report.warnings.length} warning(s)`);
+      if (report.cancelled) parts.push("(cancelled)");
+      status.replaceChildren(document.createTextNode(parts.join(", ")));
+    },
+    onError: (message) => {
+      status.textContent = `Import failed: ${message}`;
+    },
+  })
+    .then((handle: ImportHandle | null) => {
+      if (!handle) {
+        status.textContent = "Import cancelled.";
+        return;
+      }
+      status.replaceChildren(
+        document.createTextNode("Importing… "),
+        button("Cancel", () => void handle.cancel()),
+      );
+    })
+    .catch((err) => {
+      status.textContent = `Import failed: ${errorMessage(err)}`;
     });
 }

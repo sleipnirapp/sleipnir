@@ -34,8 +34,8 @@ export function pendingTimerCount(): number {
  *
  * Rejects with a {@link SleipnirError} if the command returns a structured error,
  * the request is malformed, the bridge is unavailable, or (when `options.timeout`
- * is set) the response does not arrive in time — inspect its `kind` to tell the
- * six failure classes apart.
+ * is set) the response does not arrive in time — inspect its `code` to tell the
+ * failure classes apart.
  */
 export function invoke<TResponse>(
   command: string,
@@ -79,8 +79,7 @@ export function invoke<TResponse>(
         new SleipnirError(
           "TIMEOUT",
           `Command "${command}" timed out after ${timeout}ms`,
-          undefined,
-          "timeout",
+          { operation: command },
         ),
       );
     }, timeout);

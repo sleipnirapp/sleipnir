@@ -6,6 +6,40 @@ Sleipnir lets you build a native desktop application backend in [Odin](https://o
 while using any Vite-compatible frontend framework. It is inspired by Tauri and Wails,
 but intentionally small and explicit.
 
+## 0.3.0-alpha — Safe Application Runtime
+
+Sleipnir now exposes native OS capabilities implemented in Odin through a typed,
+framework-agnostic TypeScript API, gated by explicit permissions and described by a
+deterministic, generated contract:
+
+```ts
+import { dialog, fs, clipboard, tasks } from "@sleipnir/runtime";
+
+const picked = await dialog.openFile({ title: "Import", filters: [{ name: "Notes", extensions: ["json"] }] });
+if (!picked.cancelled) {
+  const auth = await fs.authorizePath({ path: picked.files[0].path, access: "read" });
+  const text = await fs.readText({ path: picked.files[0].path });
+  await fs.revokePath({ id: auth.id });
+}
+```
+
+- Native capabilities pass through one centralized `authorize()` gate; **raw
+  `invoke` cannot bypass permissions**, and undeclared capabilities return
+  structured errors (deny-by-default).
+- Applications declare grants in `sleipnir.json`; `sleipnir generate` emits the
+  contract + TypeScript wrappers, and `sleipnir inspect` prints the native surface.
+- Background tasks run off the UI thread with progress and cooperative cancellation;
+  application events are typed.
+
+Focused docs live under [`docs/`](docs/): [native-capabilities](docs/native-capabilities.md),
+[typescript-api](docs/typescript-api.md), [capabilities](docs/capabilities.md),
+[filesystem](docs/filesystem.md), [tasks](docs/tasks.md),
+[application-state](docs/application-state.md),
+[application-contract](docs/application-contract.md),
+[platform-support](docs/platform-support.md). The full change list and breaking
+changes are in [`CHANGELOG.md`](CHANGELOG.md). The `examples/notes` app is the
+end-to-end validation vehicle (JSON + Markdown import through the public APIs).
+
 ## Status: runnable POC (Linux)
 
 The proof of concept is **implemented and runs on Linux / WebKitGTK**. From Odin it:

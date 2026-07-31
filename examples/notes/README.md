@@ -7,7 +7,7 @@ feature an application developer touches:
 - **typed commands** with **structured errors** (`notes:list/get/create/update/delete/search/export/copy`);
 - an Odin→JS **event** (`notes:changed`) that refreshes the list after any mutation;
 - the native **dialogs** capability (Export → save dialog) and **clipboard** capability (Copy);
-- the standalone **frontend SDK** (`@sleipnir/api`) with a framework-agnostic hash router;
+- the standalone **frontend SDK** (`@sleipnir/runtime`) with a framework-agnostic hash router;
 - a **standalone embedded binary** with no Node.js at runtime.
 
 ## Layout
@@ -16,7 +16,7 @@ feature an application developer touches:
 examples/notes/
   main.odin        the only framework adapter: typed handlers → the store, emit, dialogs, clipboard
   store/           package store: pure domain + SQLite; imports no runtime/protocol/capability code
-  frontend/        its own Vite app; consumes @sleipnir/api via a source alias
+  frontend/        its own Vite app; consumes @sleipnir/runtime via a source alias
   sleipnir.json    the app manifest (product name, identifier, dev/build config)
 ```
 

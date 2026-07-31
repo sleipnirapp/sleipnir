@@ -1,11 +1,11 @@
-# @sleipnir/api
+# @sleipnir/runtime
 
 The framework-agnostic frontend SDK for the [Sleipnir](../../../README.md) desktop
 runtime. No React/Vue/Svelte or state-management dependency; ships as ESM with
 `.d.ts` declarations.
 
 ```ts
-import { invoke, listen, once, runtimeInfo, isSleipnir, SleipnirError } from "@sleipnir/api";
+import { invoke, listen, once, runtimeInfo, isSleipnir, SleipnirError } from "@sleipnir/runtime";
 
 // Call a registered Odin command. Rejects with a typed SleipnirError.
 const { message } = await invoke<{ message: string }>("greet", { name: "Ada" });

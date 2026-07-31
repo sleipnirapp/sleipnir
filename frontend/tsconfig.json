@@ -13,7 +13,7 @@
     "allowImportingTsExtensions": true,
     "baseUrl": ".",
     "paths": {
-      "@sleipnir/api": ["./packages/api/src/index.ts"]
+      "@sleipnir/runtime": ["./packages/runtime/src/index.ts"]
     }
   },
   "include": ["src"]

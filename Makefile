@@ -20,6 +20,15 @@ GTK_LDFLAGS  := -extra-linker-flags:"$(shell pkg-config --libs $(WEBKIT_PKG) $(G
 # needs SQLite links it (AGENTS.md: smallest surface per binary).
 NOTES_LDFLAGS := -extra-linker-flags:"$(shell pkg-config --libs $(WEBKIT_PKG) $(GTK_PKG) sqlite3) -lstdc++"
 
+# The runtime imports its embedded assets + capability grants through the `gen`
+# named collection (X3): `import "gen:generated"` resolves to <collection>/generated.
+# Repo-level builds/tests use the repo root (its generated/ holds the shared asset
+# archive + a deny-all default grants file); the Notes example uses its own directory
+# so its per-app generated/ never clobbers the repo one. Passed on every odin
+# invocation that compiles the runtime (directly or transitively).
+GEN       := -collection:gen=$(CURDIR)
+NOTES_GEN := -collection:gen=$(CURDIR)/examples/notes
+
 .PHONY: dev-frontend dev-app build-frontend generate libwebview build cli check test test-frontend \
 	notes notes-frontend notes-dev notes-dev-frontend clean
 
@@ -29,7 +38,7 @@ dev-frontend:            ## Terminal 1: start the Vite dev server
 	npm --prefix frontend run dev
 
 dev-app: libwebview      ## Terminal 2: run the example against the Vite dev server
-	odin run examples/hello -define:SLEIPNIR_ASSET_MODE=dev $(ODIN_LDFLAGS)
+	odin run examples/hello -define:SLEIPNIR_ASSET_MODE=dev $(GEN) $(ODIN_LDFLAGS)
 
 # --- Native library ---
 
@@ -45,7 +54,7 @@ generate: build-frontend ## Pack frontend/dist into the embedded .slpassets arch
 	odin run tools/asset_generator -- frontend/dist generated
 
 build: generate libwebview ## Produce the standalone executable (embedded assets)
-	odin build examples/hello -define:SLEIPNIR_ASSET_MODE=embedded -out:sleipnir-hello $(ODIN_LDFLAGS)
+	odin build examples/hello -define:SLEIPNIR_ASSET_MODE=embedded -out:sleipnir-hello $(GEN) $(ODIN_LDFLAGS)
 
 # --- Notes example (Milestone 10) ---
 #
@@ -59,14 +68,14 @@ notes-frontend:          ## Build the Notes example's Vite frontend into its dis
 	npm --prefix examples/notes/frontend run build
 
 notes: notes-frontend libwebview ## Build the standalone Notes example (embedded assets)
-	odin run tools/asset_generator -- examples/notes/frontend/dist generated
-	odin build examples/notes -define:SLEIPNIR_ASSET_MODE=embedded -out:sleipnir-notes $(NOTES_LDFLAGS)
+	odin run tools/asset_generator -- examples/notes/frontend/dist examples/notes/generated
+	odin build examples/notes -define:SLEIPNIR_ASSET_MODE=embedded -out:sleipnir-notes $(NOTES_GEN) $(NOTES_LDFLAGS)
 
 notes-dev-frontend:      ## Terminal 1: start the Notes example's Vite dev server
 	npm --prefix examples/notes/frontend run dev
 
 notes-dev: libwebview    ## Terminal 2: run the Notes example against its Vite dev server
-	odin run examples/notes -define:SLEIPNIR_ASSET_MODE=dev $(NOTES_LDFLAGS)
+	odin run examples/notes -define:SLEIPNIR_ASSET_MODE=dev $(NOTES_GEN) $(NOTES_LDFLAGS)
 
 cli:                     ## Build the `sleipnir` CLI binary (config-driven build/dev)
 	# The CLI imports only the config package and the standard library (no runtime
@@ -77,19 +86,22 @@ cli:                     ## Build the `sleipnir` CLI binary (config-driven build
 # --- Checks ---
 
 check: libwebview        ## Type-check every Odin package
-	odin check runtime -no-entry-point
+	odin check runtime -no-entry-point $(GEN)
 	odin check platform/webview -no-entry-point
 	odin check platform/dialogs -no-entry-point
 	odin check dialogs -no-entry-point
 	odin check platform/clipboard -no-entry-point
 	odin check clipboard -no-entry-point
+	odin check capabilities -no-entry-point $(GEN)
+	odin check capabilities/filesystem -no-entry-point $(GEN)
+	odin check contract -no-entry-point
 	odin check archive -no-entry-point
 	odin check config -no-entry-point
 	odin check generated -no-entry-point
 	odin check tools/asset_generator
-	odin check examples/hello
+	odin check examples/hello $(GEN)
 	odin check examples/notes/store -no-entry-point
-	odin check examples/notes
+	odin check examples/notes $(GEN)
 	odin check cmd/sleipnir
 
 test: libwebview generate ## Run the Odin tests
@@ -97,7 +109,7 @@ test: libwebview generate ## Run the Odin tests
 	# imports runtime and so needs the WebKit link flags. `_test.odin` is not a
 	# special suffix in Odin, so the MIME unit lives in the generator's own
 	# `package main` and runs without any native dependency.
-	odin test tests $(ODIN_LDFLAGS)
+	odin test tests $(GEN) $(ODIN_LDFLAGS)
 	odin test tools/asset_generator
 	# The archive packer has no native dependency, so it runs without link flags.
 	odin test archive
@@ -109,7 +121,7 @@ test: libwebview generate ## Run the Odin tests
 	odin test cmd/sleipnir
 	# The lifecycle memory tests reach package-private clone/free helpers, so they
 	# live inside the runtime package itself and run headless (no window opened).
-	odin test runtime $(ODIN_LDFLAGS)
+	odin test runtime $(GEN) $(ODIN_LDFLAGS)
 	# The dialogs capability links GTK (platform/dialogs) and the WebView seam, so
 	# it needs the combined flags. The test itself opens no dialog — it exercises
 	# the pure filter translation headless — but linking it proves the GTK bindings
@@ -120,6 +132,18 @@ test: libwebview generate ## Run the Odin tests
 	# checks the No_Window guard headless — but linking it proves the GTK/GDK
 	# bindings resolve.
 	odin test clipboard $(GTK_LDFLAGS)
+	# The capabilities package wires dialogs/clipboard onto the runtime's gated path,
+	# so it links the combined GTK + WebView flags. Its tests are headless (filter
+	# translation + registration metadata); linking proves the GTK/GDK symbols resolve.
+	odin test capabilities $(GEN) $(GTK_LDFLAGS)
+	# The scoped filesystem capability is stdlib-only (no GTK, no WebView), so its
+	# security units — traversal, symlink escape, selected-path grants, binary
+	# round-trip — run headless with no link flags at all.
+	odin test capabilities/filesystem $(GEN)
+	# The contract type-system + JSON/TS generator is stdlib + core:reflect only (it
+	# walks base:runtime Type_Info, never importing the sleipnir runtime), so its
+	# determinism + rejection units also run headless with no link flags.
+	odin test contract
 	# The Notes example's store is a pure domain + SQLite package (no runtime/GTK),
 	# so its deterministic units run headless against an in-memory database, linking
 	# only libsqlite3.
@@ -127,7 +151,7 @@ test: libwebview generate ## Run the Odin tests
 	# The Notes adapter's wire-contract tests marshal/unmarshal the command payloads
 	# to prove their JSON field names match the frontend. They are pure (no store, no
 	# window) but the package links GTK + SQLite like the app it lives in.
-	odin test examples/notes $(NOTES_LDFLAGS)
+	odin test examples/notes $(GEN) $(NOTES_LDFLAGS)
 
 test-frontend:           ## Run the standalone frontend SDK unit tests (Node built-in runner)
 	# The @sleipnir/api package (frontend/packages/api) is a workspace of the

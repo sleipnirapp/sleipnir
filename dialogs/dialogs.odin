@@ -27,8 +27,6 @@ package dialogs
 // backend but none exists yet.
 
 import native "../platform/dialogs"
-import webview "../platform/webview"
-import "../runtime"
 import "core:strings"
 
 // A file-type filter. `extensions` are bare extensions without a dot, e.g.
@@ -71,11 +69,12 @@ Error :: enum {
 	Failed,    // the platform backend could not present the dialog
 }
 
-// Show a native "open file" chooser. On confirmation returns the selected path
-// (heap-allocated with context.allocator — the CALLER owns it and must delete it)
-// with accepted=true. A user cancel returns ("", false, .None). Never crashes.
-open_file :: proc(app: ^runtime.App, opts: Open_Options) -> (path: string, accepted: bool, err: Error) {
-	window := window_of(app)
+// Show a native "open file" chooser parented to `window` (the app's native
+// top-level, resolved by the caller through the webview seam). On confirmation
+// returns the selected path (heap-allocated with context.allocator — the CALLER
+// owns it and must delete it) with accepted=true. A user cancel returns
+// ("", false, .None). A nil window returns .No_Window. Never crashes.
+open_file :: proc(window: rawptr, opts: Open_Options) -> (path: string, accepted: bool, err: Error) {
 	if window == nil {
 		return "", false, .No_Window
 	}
@@ -85,8 +84,7 @@ open_file :: proc(app: ^runtime.App, opts: Open_Options) -> (path: string, accep
 
 // Show a native "save file" chooser (confirms before overwriting). Return and
 // ownership contract match open_file.
-save_file :: proc(app: ^runtime.App, opts: Save_Options) -> (path: string, accepted: bool, err: Error) {
-	window := window_of(app)
+save_file :: proc(window: rawptr, opts: Save_Options) -> (path: string, accepted: bool, err: Error) {
 	if window == nil {
 		return "", false, .No_Window
 	}
@@ -95,8 +93,7 @@ save_file :: proc(app: ^runtime.App, opts: Save_Options) -> (path: string, accep
 }
 
 // Show a native directory chooser. Return and ownership contract match open_file.
-select_directory :: proc(app: ^runtime.App, opts: Directory_Options) -> (path: string, accepted: bool, err: Error) {
-	window := window_of(app)
+select_directory :: proc(window: rawptr, opts: Directory_Options) -> (path: string, accepted: bool, err: Error) {
 	if window == nil {
 		return "", false, .No_Window
 	}
@@ -106,8 +103,7 @@ select_directory :: proc(app: ^runtime.App, opts: Directory_Options) -> (path: s
 
 // Show a modal message dialog with a single OK button. Returns .None once the
 // user dismisses it, or a structured error if it could not be shown.
-message :: proc(app: ^runtime.App, opts: Message_Options) -> Error {
-	window := window_of(app)
+message :: proc(window: rawptr, opts: Message_Options) -> Error {
 	if window == nil {
 		return .No_Window
 	}
@@ -115,16 +111,6 @@ message :: proc(app: ^runtime.App, opts: Message_Options) -> Error {
 		return .Failed
 	}
 	return .None
-}
-
-// Resolve the native top-level window to parent a dialog to, or nil if the app
-// has no usable WebView (not yet created, or already destroyed).
-@(private)
-window_of :: proc(app: ^runtime.App) -> rawptr {
-	if app == nil || app.view == nil {
-		return nil
-	}
-	return webview.native_window(app.view)
 }
 
 // Map a backend Result onto the public (path, accepted, err) triple.

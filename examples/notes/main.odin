@@ -15,10 +15,11 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
+import "core:sync"
 import "core:time"
-import clipboard "../../clipboard"
+import capabilities "../../capabilities"
+import fs "../../capabilities/filesystem"
 import sleipnir "../../runtime"
-import dialogs "../../dialogs"
 import store "store"
 
 // Application state, reached by the command handlers through a single package
@@ -28,8 +29,12 @@ import store "store"
 // the UI thread, so the store needs no locking from handlers. `g` is set in main
 // before run() and cleared after run() returns, before teardown.
 Notes_App :: struct {
-	store: store.Store,
-	app:   ^sleipnir.App,
+	store:       store.Store,
+	app:         ^sleipnir.App,
+	// Guards the single SQLite connection: the notes:import task runs on a worker
+	// thread while command handlers run on the UI thread, so every store call on
+	// either side locks this (AGENTS.md: thread safety is explicit).
+	store_mutex: sync.Mutex,
 }
 
 @(private)
@@ -42,12 +47,22 @@ CODE_NOT_FOUND :: "NOTE_NOT_FOUND"
 CODE_INVALID :: "INVALID_NOTE"
 CODE_STORE :: "STORE_ERROR"
 CODE_EXPORT :: "EXPORT_FAILED"
-CODE_CLIPBOARD :: "CLIPBOARD_ERROR"
+CODE_IMPORT :: "IMPORT_FAILED"
 
-// The event the frontend listens for to refresh its list after any mutation. A
-// trivial payload — the frontend refetches rather than patching a client cache, so
-// there is nothing to carry (fits the no-state-library constraint).
-Changed :: struct {}
+// Why the note set changed (S3). Single-mutation handlers fire the matching reason;
+// the import task fires Imported once at its terminal state. The frontend refetches
+// on any reason (it holds no client cache — the no-state-library constraint).
+Notes_Reason :: enum {
+	Created,
+	Updated,
+	Deleted,
+	Imported,
+}
+
+Notes_Changed :: struct {
+	reason:  Notes_Reason `json:"reason"`,
+	note_id: i64          `json:"noteId"`, // the mutated note; 0 for an import (many)
+}
 
 // --- request / response payloads -----------------------------------------
 
@@ -74,9 +89,17 @@ Note_Response :: struct {
 Summaries_Response :: struct {
 	notes: []store.Note_Summary,
 }
+// Export returns the notes as a JSON string only; the FRONTEND drives the native
+// save dialog, the temporary write authorization, the fs write and the revoke (N1
+// S1-purity migration). The content round-trips through the JSON import format.
 Export_Response :: struct {
-	path:     string,
-	exported: bool,
+	content: string `json:"content"`,
+}
+
+// One note in the [{title, content}] export/import JSON format.
+Export_Item :: struct {
+	title:   string `json:"title"`,
+	content: string `json:"content"`,
 }
 
 // --- command handlers -----------------------------------------------------
@@ -87,6 +110,8 @@ Export_Response :: struct {
 // so store results allocated with the default allocator are reclaimed per request.
 
 cmd_list :: proc(ctx: ^sleipnir.Command_Context, _: Empty) -> (Summaries_Response, sleipnir.Command_Error) {
+	sync.mutex_lock(&g.store_mutex)
+	defer sync.mutex_unlock(&g.store_mutex)
 	rows, err := store.list(g.store)
 	if err != .None {
 		return {}, store_error(err)
@@ -95,6 +120,8 @@ cmd_list :: proc(ctx: ^sleipnir.Command_Context, _: Empty) -> (Summaries_Respons
 }
 
 cmd_search :: proc(ctx: ^sleipnir.Command_Context, req: Search_Request) -> (Summaries_Response, sleipnir.Command_Error) {
+	sync.mutex_lock(&g.store_mutex)
+	defer sync.mutex_unlock(&g.store_mutex)
 	rows, err := store.search(g.store, req.query)
 	if err != .None {
 		return {}, store_error(err)
@@ -103,6 +130,8 @@ cmd_search :: proc(ctx: ^sleipnir.Command_Context, req: Search_Request) -> (Summ
 }
 
 cmd_get :: proc(ctx: ^sleipnir.Command_Context, req: Id_Request) -> (Note_Response, sleipnir.Command_Error) {
+	sync.mutex_lock(&g.store_mutex)
+	defer sync.mutex_unlock(&g.store_mutex)
 	note, err := store.get(g.store, req.id)
 	if err != .None {
 		return {}, store_error(err)
@@ -114,11 +143,13 @@ cmd_create :: proc(ctx: ^sleipnir.Command_Context, req: Content_Request) -> (Not
 	if strings.trim_space(req.title) == "" {
 		return {}, invalid_note("title")
 	}
+	sync.mutex_lock(&g.store_mutex)
 	note, err := store.create(g.store, req.title, req.body, now_seconds())
+	sync.mutex_unlock(&g.store_mutex)
 	if err != .None {
 		return {}, store_error(err)
 	}
-	sleipnir.emit(g.app, "notes:changed", Changed{})
+	sleipnir.emit(g.app, "notes:changed", Notes_Changed{reason = .Created, note_id = note.id})
 	return {note = note}, {}
 }
 
@@ -126,68 +157,51 @@ cmd_update :: proc(ctx: ^sleipnir.Command_Context, req: Update_Request) -> (Note
 	if strings.trim_space(req.title) == "" {
 		return {}, invalid_note("title")
 	}
+	sync.mutex_lock(&g.store_mutex)
 	note, err := store.update(g.store, req.id, req.title, req.body, now_seconds())
+	sync.mutex_unlock(&g.store_mutex)
 	if err != .None {
 		return {}, store_error(err)
 	}
-	sleipnir.emit(g.app, "notes:changed", Changed{})
+	sleipnir.emit(g.app, "notes:changed", Notes_Changed{reason = .Updated, note_id = note.id})
 	return {note = note}, {}
 }
 
 cmd_delete :: proc(ctx: ^sleipnir.Command_Context, req: Id_Request) -> (Empty, sleipnir.Command_Error) {
 	// Delete is idempotent: a missing id is success. Only emit when a row actually
 	// went, so the frontend refreshes on real changes, not no-ops.
+	sync.mutex_lock(&g.store_mutex)
 	removed, err := store.remove(g.store, req.id)
+	sync.mutex_unlock(&g.store_mutex)
 	if err != .None {
 		return {}, store_error(err)
 	}
 	if removed {
-		sleipnir.emit(g.app, "notes:changed", Changed{})
+		sleipnir.emit(g.app, "notes:changed", Notes_Changed{reason = .Deleted, note_id = req.id})
 	}
 	return {}, {}
 }
 
-// Export every note to a Markdown file the user picks via a native save dialog.
-// Cancelling the dialog is NOT an error (the dialogs capability's contract): it
-// returns exported=false. A write failure is a structured EXPORT_FAILED.
+// Export serialises every note to the [{title, content}] JSON string. It performs
+// NO dialog, filesystem or clipboard access — the frontend drives dialog.saveFile ->
+// fs.authorizeUserPath(write) -> fs.writeText -> revoke through the public TS API.
+// This keeps the S1 native surface out of application commands (N1).
 cmd_export :: proc(ctx: ^sleipnir.Command_Context, _: Empty) -> (Export_Response, sleipnir.Command_Error) {
-	path, accepted, derr := dialogs.save_file(
-		g.app,
-		{
-			title = "Export notes",
-			default_name = "notes.md",
-			filters = {{name = "Markdown", extensions = {"md"}}},
-		},
-	)
-	if derr != .None {
-		return {}, sleipnir.command_error(CODE_EXPORT, "could not present the save dialog")
-	}
-	if !accepted {
-		return {exported = false}, {}
-	}
-
+	sync.mutex_lock(&g.store_mutex)
 	notes, serr := store.all(g.store)
+	sync.mutex_unlock(&g.store_mutex)
 	if serr != .None {
 		return {}, store_error(serr)
 	}
-	if os.write_entire_file(path, transmute([]u8)markdown_document(notes)) != nil {
-		return {}, sleipnir.command_error(CODE_EXPORT, "could not write the export file")
+	items := make([]Export_Item, len(notes), context.temp_allocator)
+	for note, i in notes {
+		items[i] = Export_Item{title = note.title, content = note.body}
 	}
-	return {path = path, exported = true}, {}
-}
-
-// Copy a single note (title + body) to the system clipboard. A missing id is a
-// structured NOT_FOUND; a clipboard backend failure is a structured CLIPBOARD_ERROR.
-cmd_copy :: proc(ctx: ^sleipnir.Command_Context, req: Id_Request) -> (Empty, sleipnir.Command_Error) {
-	note, gerr := store.get(g.store, req.id)
-	if gerr != .None {
-		return {}, store_error(gerr)
+	data, merr := json.marshal(items, allocator = context.temp_allocator)
+	if merr != nil {
+		return {}, sleipnir.command_error(CODE_EXPORT, "could not serialise the notes")
 	}
-	text := fmt.tprintf("%s\n\n%s", note.title, note.body)
-	if clipboard.write_text(g.app, text) != .None {
-		return {}, sleipnir.command_error(CODE_CLIPBOARD, "could not write to the clipboard")
-	}
-	return {}, {}
+	return {content = string(data)}, {}
 }
 
 // --- helpers --------------------------------------------------------------
@@ -210,18 +224,6 @@ invalid_note :: proc(field: string) -> sleipnir.Command_Error {
 	obj := make(json.Object, context.temp_allocator)
 	obj["field"] = json.String(field)
 	return sleipnir.command_error(CODE_INVALID, "title must not be empty", obj)
-}
-
-// Render all notes as a single Markdown document for export. Allocated in the temp
-// allocator (freed with the per-invocation arena after the file is written).
-@(private)
-markdown_document :: proc(notes: []store.Note) -> string {
-	b := strings.builder_make(context.temp_allocator)
-	strings.write_string(&b, "# Notes\n\n")
-	for note in notes {
-		fmt.sbprintf(&b, "## %s\n\n%s\n\n", note.title, note.body)
-	}
-	return strings.to_string(b)
 }
 
 // Current wall-clock time in unix seconds — the store's timestamp unit.
@@ -276,6 +278,9 @@ main :: proc() {
 			resizable = true,
 			dev_url = "http://localhost:5173",
 			entry_path = "/index.html",
+			// Notes authorizes only user-selected paths (import/export), so no $APP_*
+			// roots and no identifier are required; the SQLite store opens its own DB
+			// directly, outside the fs capability.
 		},
 	)
 	if err != .None {
@@ -296,7 +301,15 @@ main :: proc() {
 	sleipnir.command(app, "notes:update", cmd_update)
 	sleipnir.command(app, "notes:delete", cmd_delete)
 	sleipnir.command(app, "notes:export", cmd_export)
-	sleipnir.command(app, "notes:copy", cmd_copy)
+	// notes:changed is a typed, registered event (S3) — declare it before emitting.
+	sleipnir.register_event(app, "notes:changed", Notes_Changed)
+	// The background import task (N1): read + parse + store off the UI thread.
+	sleipnir.register_task(app, "notes:import", notes_import)
+	// Enable the native capabilities the frontend uses through the public TS API:
+	// dialogs + clipboard (GTK-backed) and the scoped filesystem (stdlib). Every call
+	// is still gated by the grants in sleipnir.json — deny-by-default.
+	capabilities.register(app)
+	fs.register(app)
 
 	if run_err := sleipnir.run(app); run_err != .None {
 		fmt.eprintfln("[notes] run() failed: %v", run_err)

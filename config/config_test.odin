@@ -195,3 +195,101 @@ load_from_real_file_resolves_from_its_dir :: proc(t: ^testing.T) {
 	testing.expect_value(t, c.build.odin_entry, expected_entry)
 	testing.expect_value(t, c.build.output_dir, expected_out)
 }
+
+// --- capabilities + linkLibraries schema (X1 + X3) ----------------------------
+
+CAPS_CONFIG :: `{
+  "productName": "Notes",
+  "identifier": "dev.sleipnir.notes",
+  "build": {
+    "devUrl": "http://localhost:5173",
+    "frontendDist": "./frontend/dist",
+    "odinEntry": "./examples/notes",
+    "linkLibraries": ["gtk+-3.0", "sqlite3"]
+  },
+  "capabilities": {
+    "dialog": { "open": true, "save": true },
+    "clipboard": { "writeText": true },
+    "filesystem": { "read": ["$USER_SELECTED"], "write": ["$USER_SELECTED"] }
+  }
+}`
+
+@(test)
+capabilities_and_link_libraries_load :: proc(t: ^testing.T) {
+	c, e := load_bytes(transmute([]u8)string(CAPS_CONFIG), "/project", "test.json")
+	defer config_destroy(&c)
+	testing.expect_value(t, e.kind, Error_Kind.None)
+
+	testing.expect_value(t, len(c.build.link_libraries), 2)
+	testing.expect_value(t, c.build.link_libraries[0], "gtk+-3.0")
+	testing.expect_value(t, c.build.link_libraries[1], "sqlite3")
+
+	testing.expect_value(t, c.capabilities.dialog_open, true)
+	testing.expect_value(t, c.capabilities.dialog_save, true)
+	testing.expect_value(t, c.capabilities.clipboard_read, false)
+	testing.expect_value(t, c.capabilities.clipboard_write, true)
+	testing.expect_value(t, len(c.capabilities.fs_read), 1)
+	testing.expect_value(t, c.capabilities.fs_read[0], "$USER_SELECTED")
+	testing.expect_value(t, len(c.capabilities.fs_write), 1)
+}
+
+@(test)
+absent_capabilities_deny_all :: proc(t: ^testing.T) {
+	c, e := load_bytes(transmute([]u8)string(VALID_CONFIG), "/project", "test.json")
+	defer config_destroy(&c)
+	testing.expect_value(t, e.kind, Error_Kind.None)
+	testing.expect_value(t, c.capabilities.dialog_open, false)
+	testing.expect_value(t, len(c.capabilities.fs_read), 0)
+	testing.expect_value(t, len(c.build.link_libraries), 0)
+}
+
+@(test)
+unknown_capability_group_is_rejected :: proc(t: ^testing.T) {
+	bad := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": { "network": { "fetch": true } }
+}`
+	c, e := load_bytes(transmute([]u8)string(bad), "/project", "test.json")
+	defer config_destroy(&c)
+	testing.expect_value(t, e.kind, Error_Kind.Unknown_Field)
+	testing.expect_value(t, e.path, "capabilities.network")
+}
+
+@(test)
+unknown_dialog_field_is_rejected :: proc(t: ^testing.T) {
+	bad := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": { "dialog": { "openFolder": true } }
+}`
+	c, e := load_bytes(transmute([]u8)string(bad), "/project", "test.json")
+	defer config_destroy(&c)
+	testing.expect_value(t, e.kind, Error_Kind.Unknown_Field)
+	testing.expect_value(t, e.path, "capabilities.dialog.openFolder")
+}
+
+@(test)
+malformed_scope_array_is_rejected :: proc(t: ^testing.T) {
+	bad := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": { "filesystem": { "read": [123] } }
+}`
+	c, e := load_bytes(transmute([]u8)string(bad), "/project", "test.json")
+	defer config_destroy(&c)
+	testing.expect_value(t, e.kind, Error_Kind.Wrong_Type)
+}
+
+@(test)
+malformed_filesystem_scope_is_rejected :: proc(t: ^testing.T) {
+	bad := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": { "filesystem": { "read": ["relative/not/allowed"] } }
+}`
+	c, e := load_bytes(transmute([]u8)string(bad), "/project", "test.json")
+	defer config_destroy(&c)
+	testing.expect_value(t, e.kind, Error_Kind.Wrong_Type)
+	testing.expect_value(t, e.path, "capabilities.filesystem.read")
+}

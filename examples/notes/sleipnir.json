@@ -1,14 +1,23 @@
 {
   "productName": "Sleipnir Notes",
   "identifier": "dev.sleipnir.notes",
-  "version": "0.1.0",
+  "version": "0.3.0-alpha",
   "build": {
-    "beforeDevCommand": "npm --prefix examples/notes/frontend run dev",
-    "beforeBuildCommand": "npm --prefix examples/notes/frontend run build",
+    "beforeDevCommand": "npm --prefix frontend run dev",
+    "beforeBuildCommand": "npm --prefix frontend run build",
     "devUrl": "http://localhost:5173",
     "frontendDist": "./frontend/dist",
     "odinEntry": ".",
-    "outputDir": "./build"
+    "outputDir": "./build",
+    "linkLibraries": ["gtk+-3.0", "sqlite3"]
+  },
+  "capabilities": {
+    "dialog": { "open": true, "save": true },
+    "clipboard": { "writeText": true },
+    "filesystem": {
+      "read": ["$USER_SELECTED"],
+      "write": ["$USER_SELECTED"]
+    }
   },
   "window": {
     "title": "Sleipnir Notes",

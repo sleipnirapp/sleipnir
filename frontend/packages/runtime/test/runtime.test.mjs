@@ -37,24 +37,23 @@ test("runtimeInfo invokes the reserved handshake command and returns its facts",
 
   const info = await runtimeInfo();
   assert.deepEqual(info, facts);
-  assert.equal(JSON.parse(bridge.lastRequest()).command, "sleipnir.runtimeInfo");
+  assert.equal(JSON.parse(bridge.lastRequest()).command, "sleipnir:runtime:info");
 });
 
-test("an incompatible runtime surfaces as a bridge error", async () => {
+test("an incompatible runtime surfaces as a PROTOCOL_ERROR", async () => {
   withBridge(() =>
     Promise.reject({
       protocol: 1,
       id: "x",
       type: "response",
       ok: false,
-      error: { code: "PROTOCOL_MISMATCH", message: "this runtime speaks protocol 2" },
+      error: { code: "PROTOCOL_ERROR", message: "this runtime speaks protocol 2" },
     }),
   );
 
   await assert.rejects(runtimeInfo(), (err) => {
     assert.ok(err instanceof SleipnirError);
-    assert.equal(err.code, "PROTOCOL_MISMATCH");
-    assert.equal(err.kind, "bridge");
+    assert.equal(err.code, "PROTOCOL_ERROR");
     return true;
   });
 });

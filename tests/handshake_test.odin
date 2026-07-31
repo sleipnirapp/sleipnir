@@ -31,7 +31,7 @@ runtime_info_marshals_to_the_wire_contract :: proc(t: ^testing.T) {
 	testing.expect_value(
 		t,
 		string(data),
-		`{"protocolVersion":1,"runtimeVersion":"0.1.0","mode":"embedded","platform":"linux"}`,
+		`{"protocolVersion":1,"runtimeVersion":"0.3.0-alpha","mode":"embedded","platform":"linux"}`,
 	)
 }
 
@@ -42,8 +42,8 @@ handshake_invoke_with_an_incompatible_version_is_rejected :: proc(t: ^testing.T)
 	// the SDK (ticket 08) can surface "incompatible runtime" rather than a generic
 	// failure. There is no handshake-specific version code: it rides parse_request.
 	_, err, ok := sleipnir.parse_request(
-		`{"protocol":2,"id":"h","type":"invoke","command":"sleipnir.runtimeInfo"}`,
+		`{"protocol":2,"id":"h","type":"invoke","command":"sleipnir:runtime:info"}`,
 	)
 	testing.expect(t, !ok)
-	testing.expect_value(t, err.code, "PROTOCOL_MISMATCH")
+	testing.expect_value(t, err.code, "PROTOCOL_ERROR")
 }

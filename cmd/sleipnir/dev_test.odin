@@ -11,7 +11,7 @@ import "core:testing"
 
 @(test)
 dev_build_args_is_dev_unoptimized :: proc(t: ^testing.T) {
-	args := dev_build_args("./examples/hello", "./build/sleipnir-hello-dev", "-lwebkit2gtk-4.1 -lstdc++")
+	args := dev_build_args("./examples/hello", "/proj", "./build/sleipnir-hello-dev", "-lwebkit2gtk-4.1 -lstdc++")
 	defer delete_command(args)
 
 	testing.expect(t, len(args) >= 2 && args[0] == "odin" && args[1] == "build", "invokes `odin build`")
@@ -36,7 +36,7 @@ dev_build_args_is_dev_unoptimized :: proc(t: ^testing.T) {
 
 @(test)
 dev_build_args_omits_empty_link_flags :: proc(t: ^testing.T) {
-	args := dev_build_args("./examples/hello", "./build/app-dev", "")
+	args := dev_build_args("./examples/hello", "/proj", "./build/app-dev", "")
 	defer delete_command(args)
 	for a in args {
 		testing.expect(t, a != "-extra-linker-flags:", "no empty link-flags argument is emitted")

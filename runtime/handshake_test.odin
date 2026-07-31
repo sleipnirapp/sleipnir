@@ -9,8 +9,9 @@ import "core:testing"
 
 @(test)
 register_builtins_registers_the_handshake_command :: proc(t: ^testing.T) {
-	app := App{commands = make(map[string]Command_Entry)}
+	app := App{commands = make(map[string]Command_Entry), events = make(map[string]Event_Entry)}
 	defer delete(app.commands)
+	defer delete(app.events)
 
 	register_builtins(&app)
 
@@ -20,8 +21,9 @@ register_builtins_registers_the_handshake_command :: proc(t: ^testing.T) {
 
 @(test)
 dispatching_the_handshake_returns_the_runtime_info :: proc(t: ^testing.T) {
-	app := App{commands = make(map[string]Command_Entry)}
+	app := App{commands = make(map[string]Command_Entry), events = make(map[string]Event_Entry)}
 	defer delete(app.commands)
+	defer delete(app.events)
 	register_builtins(&app)
 
 	response := dispatch(&app, Request{id = "h", command = RUNTIME_INFO_COMMAND})
@@ -29,6 +31,6 @@ dispatching_the_handshake_returns_the_runtime_info :: proc(t: ^testing.T) {
 	testing.expect_value(
 		t,
 		response.payload,
-		`{"protocolVersion":1,"runtimeVersion":"0.1.0","mode":"embedded","platform":"linux"}`,
+		`{"protocolVersion":1,"runtimeVersion":"0.3.0-alpha","mode":"embedded","platform":"linux"}`,
 	)
 }

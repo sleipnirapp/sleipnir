@@ -53,7 +53,7 @@ parse_request_never_panics_on_bad_input :: proc(t: ^testing.T) {
 	for bad in ([]string{`{not json`, `"just a string"`, `[1,2,3]`, `42`, `{}`}) {
 		_, err, ok := sleipnir.parse_request(bad)
 		testing.expectf(t, !ok, "expected %q to be rejected", bad)
-		testing.expectf(t, err.code == "INVALID_MESSAGE", "expected %q -> INVALID_MESSAGE, got %q", bad, err.code)
+		testing.expectf(t, err.code == "PROTOCOL_ERROR", "expected %q -> PROTOCOL_ERROR, got %q", bad, err.code)
 	}
 }
 
@@ -64,7 +64,7 @@ parse_request_rejects_an_incompatible_protocol_version :: proc(t: ^testing.T) {
 	// useful "incompatible runtime" error rather than a generic parse failure.
 	_, err, ok := sleipnir.parse_request(`{"protocol":2,"id":"7","type":"invoke","command":"greet"}`)
 	testing.expect(t, !ok)
-	testing.expect_value(t, err.code, "PROTOCOL_MISMATCH")
+	testing.expect_value(t, err.code, "PROTOCOL_ERROR")
 }
 
 @(test)
@@ -73,14 +73,14 @@ parse_request_rejects_a_missing_protocol_version :: proc(t: ^testing.T) {
 	// a best-effort guess.
 	_, err, ok := sleipnir.parse_request(`{"id":"7","type":"invoke","command":"greet"}`)
 	testing.expect(t, !ok)
-	testing.expect_value(t, err.code, "INVALID_MESSAGE")
+	testing.expect_value(t, err.code, "PROTOCOL_ERROR")
 }
 
 @(test)
 parse_request_rejects_a_non_invoke_type :: proc(t: ^testing.T) {
 	_, err, ok := sleipnir.parse_request(`{"protocol":1,"id":"7","type":"event","command":"greet"}`)
 	testing.expect(t, !ok)
-	testing.expect_value(t, err.code, "INVALID_MESSAGE")
+	testing.expect_value(t, err.code, "PROTOCOL_ERROR")
 }
 
 @(test)
@@ -89,7 +89,7 @@ parse_request_rejects_a_missing_id :: proc(t: ^testing.T) {
 	// refused before dispatch.
 	_, err, ok := sleipnir.parse_request(`{"protocol":1,"type":"invoke","command":"greet"}`)
 	testing.expect(t, !ok)
-	testing.expect_value(t, err.code, "INVALID_MESSAGE")
+	testing.expect_value(t, err.code, "PROTOCOL_ERROR")
 }
 
 @(test)

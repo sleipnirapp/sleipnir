@@ -1,5 +1,5 @@
 import "./style.css";
-import { invoke, listen, runtimeInfo } from "@sleipnir/api";
+import { invoke, listen, runtimeInfo } from "@sleipnir/runtime";
 
 interface GreetResponse {
   message: string;

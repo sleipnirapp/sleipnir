@@ -81,6 +81,9 @@ main :: proc() {
 	}
 
 	sleipnir.command(app, "greet", greet)
+	// Events are typed and registered (S3): declare counter:tick before emitting it,
+	// or the enforced emit drops it.
+	sleipnir.register_event(app, "counter:tick", Tick)
 
 	// Milestone 4: drive counter:tick from a background thread. No init_context
 	// is passed, so the thread gets its own default context (its own temp
