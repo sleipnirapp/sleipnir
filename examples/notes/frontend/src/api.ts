@@ -4,7 +4,7 @@
 // request/response structs in ../../main.odin and the store types; the field names
 // ARE the wire contract (do not rename one side without the other).
 
-import { invoke } from "@sleipnir/api";
+import { invoke } from "@sleipnir/runtime";
 
 export interface NoteSummary {
   id: number;

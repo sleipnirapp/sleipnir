@@ -1,5 +1,5 @@
 {
-  "name": "@sleipnir/api",
+  "name": "@sleipnir/runtime",
   "version": "0.1.0",
   "description": "Framework-agnostic frontend SDK for the Sleipnir desktop runtime.",
   "license": "MIT",

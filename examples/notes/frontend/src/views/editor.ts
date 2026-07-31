@@ -4,7 +4,7 @@
 // the runtime is shown inline against the offending field rather than as a generic
 // failure — the whole point of typed command errors with `details`.
 
-import { SleipnirError } from "@sleipnir/api";
+import { SleipnirError } from "@sleipnir/runtime";
 import { copyNote, createNote, deleteNote, getNote, updateNote } from "../api.ts";
 import { navigate } from "../router.ts";
 import { button, el, errorMessage } from "../dom.ts";

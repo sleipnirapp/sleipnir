@@ -4,7 +4,7 @@
 // to keep in sync, which is what keeps the app framework- and state-library-free.
 
 import "./style.css";
-import { listen } from "@sleipnir/api";
+import { listen } from "@sleipnir/runtime";
 import { refresh, startRouter } from "./router.ts";
 
 const root = document.querySelector<HTMLDivElement>("#app");

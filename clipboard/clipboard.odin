@@ -29,20 +29,18 @@ package clipboard
 // backend but none exists yet.
 
 import native "../platform/clipboard"
-import webview "../platform/webview"
-import "../runtime"
 
 Error :: enum {
 	None      = 0,
-	No_Window, // the app has no native window (not created yet, or destroyed)
+	No_Window, // no native window was supplied (not created yet, or destroyed)
 	Failed,    // the platform backend could not access the clipboard
 }
 
-// Write UTF-8 `text` to the system clipboard. Returns .None on success, or a
-// structured error if the app has no window or the backend could not set the
-// clipboard. Never crashes. UI-thread-only.
-write_text :: proc(app: ^runtime.App, text: string) -> Error {
-	window := window_of(app)
+// Write UTF-8 `text` to the system clipboard, using `window` (the app's native
+// top-level, resolved by the caller through the webview seam) to reach the
+// display. Returns .None on success, .No_Window for a nil window, or .Failed when
+// the backend could not set the clipboard. Never crashes. UI-thread-only.
+write_text :: proc(window: rawptr, text: string) -> Error {
 	if window == nil {
 		return .No_Window
 	}
@@ -55,8 +53,7 @@ write_text :: proc(app: ^runtime.App, text: string) -> Error {
 // Read UTF-8 text from the system clipboard. On success the returned string is
 // heap-allocated with context.allocator — the CALLER owns it and must delete it.
 // A clipboard that holds no text returns ("", .None), not an error. UI-thread-only.
-read_text :: proc(app: ^runtime.App) -> (text: string, err: Error) {
-	window := window_of(app)
+read_text :: proc(window: rawptr) -> (text: string, err: Error) {
 	if window == nil {
 		return "", .No_Window
 	}
@@ -70,8 +67,7 @@ read_text :: proc(app: ^runtime.App) -> (text: string, err: Error) {
 // Clear the system clipboard (replaces its contents with empty text — the portable
 // clear across X11 / Wayland, where an app can only set, not erase, a selection).
 // UI-thread-only.
-clear :: proc(app: ^runtime.App) -> Error {
-	window := window_of(app)
+clear :: proc(window: rawptr) -> Error {
 	if window == nil {
 		return .No_Window
 	}
@@ -79,15 +75,4 @@ clear :: proc(app: ^runtime.App) -> Error {
 		return .Failed
 	}
 	return .None
-}
-
-// Resolve the native top-level window whose display owns the clipboard, or nil if
-// the app has no usable WebView (not yet created, or already destroyed). Mirrors
-// the dialogs capability so both reach the platform through one convention.
-@(private)
-window_of :: proc(app: ^runtime.App) -> rawptr {
-	if app == nil || app.view == nil {
-		return nil
-	}
-	return webview.native_window(app.view)
 }

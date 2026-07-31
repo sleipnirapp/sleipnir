@@ -22,8 +22,8 @@ function ok(payload) {
   return { protocol: 1, id: "x", type: "response", ok: true, payload };
 }
 
-function fail(code, message, details) {
-  return { protocol: 1, id: "x", type: "response", ok: false, error: { code, message, details } };
+function fail(code, message, details, operation) {
+  return { protocol: 1, id: "x", type: "response", ok: false, error: { code, message, operation, details } };
 }
 
 afterEach(() => {
@@ -46,32 +46,26 @@ test("resolves with the response payload and sends a well-formed request", async
   assert.ok(sent.id.length > 0, "every request carries a non-empty id");
 });
 
-test("rejects a command error with a typed SleipnirError (kind command)", async () => {
-  withBridge(() => Promise.reject(fail("NOTE_NOT_FOUND", "no such note", { id: 7 })));
+test("rejects a command error with a typed SleipnirError carrying code/operation/details", async () => {
+  withBridge(() => Promise.reject(fail("NOTE_NOT_FOUND", "no such note", { id: 7 }, "notes:get")));
 
   await assert.rejects(invoke("getNote", { id: 7 }), (err) => {
     assert.ok(err instanceof SleipnirError);
     assert.equal(err.code, "NOTE_NOT_FOUND");
     assert.equal(err.message, "no such note");
-    assert.equal(err.kind, "command");
+    assert.equal(err.operation, "notes:get");
     assert.deepEqual(err.details, { id: 7 });
     return true;
   });
 });
 
-test("classifies reserved runtime codes into their kinds", async () => {
-  const cases = [
-    ["UNKNOWN_COMMAND", "unknown-command"],
-    ["INVALID_REQUEST", "invalid-request"],
-    ["INVALID_MESSAGE", "bridge"],
-    ["PROTOCOL_MISMATCH", "bridge"],
-    ["INTERNAL_ERROR", "runtime"],
-  ];
-  for (const [code, kind] of cases) {
+test("preserves the wire code verbatim (code is the sole discriminant)", async () => {
+  const codes = ["UNKNOWN_COMMAND", "PROTOCOL_ERROR", "CAPABILITY_DENIED", "INTERNAL_ERROR"];
+  for (const code of codes) {
     withBridge(() => Promise.reject(fail(code, code)));
     await assert.rejects(invoke("x"), (err) => {
       assert.ok(err instanceof SleipnirError);
-      assert.equal(err.kind, kind, `${code} -> ${kind}`);
+      assert.equal(err.code, code);
       return true;
     });
   }
@@ -86,7 +80,6 @@ test("a missing native bridge rejects with a bridge error", async () => {
   delete globalThis.__sleipnir_invoke;
   await assert.rejects(invoke("x"), (err) => {
     assert.ok(err instanceof SleipnirError);
-    assert.equal(err.kind, "bridge");
     assert.equal(err.code, "BRIDGE_UNAVAILABLE");
     return true;
   });
@@ -96,7 +89,6 @@ test("times out when the response does not arrive, and clears its timer", async 
   withBridge(() => new Promise(() => {})); // never settles
   await assert.rejects(invoke("slow", undefined, { timeout: 20 }), (err) => {
     assert.ok(err instanceof SleipnirError);
-    assert.equal(err.kind, "timeout");
     assert.equal(err.code, "TIMEOUT");
     return true;
   });

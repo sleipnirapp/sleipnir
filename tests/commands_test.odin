@@ -98,7 +98,7 @@ dispatch_rejects_a_malformed_payload :: proc(t: ^testing.T) {
 	testing.expect(t, !response.ok)
 	err, is_err := response.error.?
 	testing.expect(t, is_err)
-	testing.expect_value(t, err.code, "INVALID_REQUEST")
+	testing.expect_value(t, err.code, "PROTOCOL_ERROR")
 }
 
 // A handler's own structured error is surfaced verbatim on the response.
@@ -135,7 +135,7 @@ dispatch_surfaces_handler_error_details :: proc(t: ^testing.T) {
 	testing.expect_value(
 		t,
 		data,
-		`{"protocol":1,"id":"6","type":"response","ok":false,"error":{"code":"INVALID_NAME","message":"name cannot be empty","details":{"field":"name"}}}`,
+		`{"protocol":1,"id":"6","type":"response","ok":false,"error":{"code":"INVALID_NAME","message":"name cannot be empty","operation":"greet","details":{"field":"name"}}}`,
 	)
 }
 

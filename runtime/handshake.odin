@@ -23,10 +23,11 @@ package sleipnir
 // frontend surfaces it, it does not switch behaviour on it.
 RUNTIME_VERSION :: "0.1.0"
 
-// The reserved name of the built-in handshake command. Namespaced so an
-// application command can never shadow it; the ticket-08 SDK wraps this as
-// runtimeInfo().
-RUNTIME_INFO_COMMAND :: "sleipnir.runtimeInfo"
+// The reserved name of the built-in handshake command. Under the reserved
+// `sleipnir:` namespace (colon convention, ticket F1) so an application command
+// can never shadow it; the SDK wraps this as runtimeInfo(). Renamed from the old
+// dot-separated `sleipnir.runtimeInfo` (breaking change → CHANGELOG-0.3.0-alpha).
+RUNTIME_INFO_COMMAND :: "sleipnir:runtime:info"
 
 // Whether this build serves the Vite dev server or the compiled-in production
 // assets, derived from the same compile-time switch the window uses (ASSET_MODE
@@ -87,5 +88,19 @@ runtime_info_command :: proc(ctx: ^Command_Context, req: struct {}) -> (Runtime_
 // discoverable in a single place rather than scattered through create.
 @(private)
 register_builtins :: proc(app: ^App) {
+	// The built-ins live under the reserved `sleipnir:` namespace, which command()
+	// refuses for application registrations. Toggle the internal flag so the runtime
+	// may claim its own reserved names through the same registration path.
+	app.internal_registration = true
+	defer app.internal_registration = false
 	command(app, RUNTIME_INFO_COMMAND, runtime_info_command)
+
+	// Seed the reserved task lifecycle events into the event registry so worker
+	// emits pass the enforced-emit check and the events appear in the generated
+	// contract like any app event (S3 / tasks.md). Each carries its own payload.
+	register_event(app, TASK_EVENT_STARTED, Task_Info)
+	register_event(app, TASK_EVENT_PROGRESS, Task_Progress_Event)
+	register_event(app, TASK_EVENT_COMPLETED, Task_Completed_Event)
+	register_event(app, TASK_EVENT_FAILED, Task_Failed_Event)
+	register_event(app, TASK_EVENT_CANCELLED, Task_Info)
 }

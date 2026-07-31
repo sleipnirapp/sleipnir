@@ -57,6 +57,12 @@ App_Config :: struct {
 	debug:      bool, // open the WebKit inspector (development aid)
 	dev_url:    string,
 	entry_path: string,
+	// Application-owned state (ticket F3). A caller-owned pointer to any Odin value
+	// the application wants its command/capability/task handlers to reach. The
+	// runtime NEVER copies, serialises or frees it — the caller owns its lifetime and
+	// any cross-thread synchronisation (AGENTS.md: explicit ownership). It must
+	// outlive run(); recover it in a handler with sleipnir.state(ctx, ^T).
+	state:      rawptr,
 }
 
 // Lifecycle state, so runtime operations after shutdown fail cleanly instead of
@@ -67,17 +73,30 @@ App_Config :: struct {
 Lifecycle :: enum {
 	Created   = 0, // create succeeded; not yet running
 	Running,       // inside run(): the event loop is live
-	Closed,        // run() returned (window closed or close() called)
+	Closing,       // shutdown in progress: new tasks/capabilities are refused (X6)
+	Closed,        // run() returned and task threads were joined
 	Destroyed,     // destroy() released native and Odin resources
 }
 
 App :: struct {
-	config:    App_Config,
-	commands:  map[string]Command_Entry,
-	view:      webview.Instance,
-	assets:    archive.Archive, // parsed embedded assets (embedded mode only); resolver arg
-	allocator: mem.Allocator,   // captured at create; frees every App-owned allocation
-	state:     Lifecycle,       // accessed atomically; guards post-shutdown operations
+	config:                App_Config,
+	commands:              map[string]Command_Entry,
+	capabilities:          map[string]Capability_Entry, // gated runtime capabilities (F1)
+	events:                map[string]Event_Entry,      // typed event catalog (S3); enforces emit
+	capability_config:     Capability_Config,           // configured grants (X1); zero value denies all
+	user_state:            rawptr,                       // application-owned state (F3); nil until set
+	view:                  webview.Instance,
+	assets:                archive.Archive, // parsed embedded assets (embedded mode only); resolver arg
+	allocator:             mem.Allocator,   // captured at create; frees every App-owned allocation
+	state:                 Lifecycle,       // accessed atomically; guards post-shutdown operations
+	internal_registration: bool,            // transient: true only while create registers reserved runtime names
+	// Background task runtime (S2). `tasks` is the frozen-after-Created registry of
+	// startable handlers; `task_records` holds live and terminal task state, guarded
+	// by `task_mutex`; `next_task_id` mints monotonic ids. See tasks.odin.
+	tasks:                 map[string]Task_Entry,
+	task_records:          map[string]^Task_Record,
+	task_mutex:            sync.Mutex,
+	next_task_id:          int,
 }
 
 Error :: enum {
@@ -102,6 +121,12 @@ create :: proc(config: App_Config) -> (app: ^App, err: Error) {
 	app.allocator = allocator
 	app.config = clone_config(config, allocator)
 	app.commands = make(map[string]Command_Entry, allocator)
+	app.capabilities = make(map[string]Capability_Entry, allocator)
+	app.events = make(map[string]Event_Entry, allocator)
+	app.tasks = make(map[string]Task_Entry, allocator)
+	app.task_records = make(map[string]^Task_Record, allocator)
+	// The caller-owned state pointer is carried verbatim (F3): never copied or freed.
+	app.user_state = config.state
 	app.state = .Created
 
 	if e := create_window(app); e != .None {
@@ -116,9 +141,11 @@ create :: proc(config: App_Config) -> (app: ^App, err: Error) {
 	// Bind the JS↔Odin bridge before the event loop starts, so its glue is in
 	// place for the first page load (ticket 03 transport).
 	register_bridge(app)
-	// Register the runtime's built-in commands (the ticket-07 handshake) before
-	// the caller registers any of its own, so a reserved name is always claimed
-	// first (a colliding app registration is then refused).
+	// Register the runtime's built-in reserved commands (the ticket-07 handshake)
+	// before the caller registers any of its own, so a reserved name is always
+	// claimed first (a colliding app registration is then refused). register_builtins
+	// itself enables the internal-registration flag so its reserved `sleipnir:` names
+	// pass command()'s namespace guard.
 	register_builtins(app)
 	return app, .None
 }
@@ -138,10 +165,25 @@ run :: proc(app: ^App) -> Error {
 	}
 	sync.atomic_store(&app.state, .Running)
 	webview.run(app.view)
-	// The loop has returned. Mark the app Closed *before* the caller tears it
-	// down, so a late cross-thread emit is dropped rather than racing teardown.
+	// The loop has returned. Enter Closing so any in-flight cross-thread emit is
+	// dropped and no new task/capability op starts, then cancel and JOIN every task
+	// worker before the caller tears the app down — the F3 "state outlives tasks"
+	// guarantee (X6). Only then publish Closed.
+	sync.atomic_store(&app.state, .Closing)
+	shutdown_tasks(app)
 	sync.atomic_store(&app.state, .Closed)
 	return .None
+}
+
+// Resolve the app's native top-level window handle — the parent dialogs and the
+// clipboard need — through the webview seam, or nil when the app has no usable
+// WebView (not created yet, or destroyed). The capability handlers pass this to
+// the dialogs/clipboard packages so those packages need no runtime dependency.
+native_window :: proc(app: ^App) -> rawptr {
+	if app == nil || app.view == nil {
+		return nil
+	}
+	return webview.native_window(app.view)
 }
 
 // Ask a running event loop to exit, so a blocked run() returns. UI-thread-only.
@@ -192,6 +234,13 @@ free_app_memory :: proc(app: ^App) {
 	delete(app.config.dev_url, app.allocator)
 	delete(app.config.entry_path, app.allocator)
 	delete(app.commands)
+	delete(app.capabilities)
+	delete(app.events)
+	// Free every task record (workers are already joined by shutdown_tasks) and the
+	// two task maps. Safe to call even if run() was never entered.
+	free_task_records(app)
+	delete(app.tasks)
+	delete(app.task_records)
 	// No-op when the assets were never parsed (dev mode never fills app.assets).
 	archive.free_archive(&app.assets, app.allocator)
 	free(app, app.allocator)

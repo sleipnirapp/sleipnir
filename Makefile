@@ -83,6 +83,7 @@ check: libwebview        ## Type-check every Odin package
 	odin check dialogs -no-entry-point
 	odin check platform/clipboard -no-entry-point
 	odin check clipboard -no-entry-point
+	odin check capabilities -no-entry-point
 	odin check archive -no-entry-point
 	odin check config -no-entry-point
 	odin check generated -no-entry-point
@@ -120,6 +121,10 @@ test: libwebview generate ## Run the Odin tests
 	# checks the No_Window guard headless — but linking it proves the GTK/GDK
 	# bindings resolve.
 	odin test clipboard $(GTK_LDFLAGS)
+	# The capabilities package wires dialogs/clipboard onto the runtime's gated path,
+	# so it links the combined GTK + WebView flags. Its tests are headless (filter
+	# translation + registration metadata); linking proves the GTK/GDK symbols resolve.
+	odin test capabilities $(GTK_LDFLAGS)
 	# The Notes example's store is a pure domain + SQLite package (no runtime/GTK),
 	# so its deterministic units run headless against an in-memory database, linking
 	# only libsqlite3.

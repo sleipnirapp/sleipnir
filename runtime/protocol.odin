@@ -31,9 +31,30 @@ Request :: struct {
 }
 
 Protocol_Error :: struct {
-	code:    string,
-	message: string,
-	details: json.Value, // optional structured context; a nil value is omitted from the wire
+	code:      string,
+	message:   string,
+	operation: string,     // the command/capability name; stamped centrally by dispatch(). "" (absent for pre-dispatch failures) is omitted from the wire.
+	details:   json.Value, // optional structured context; a nil value is omitted from the wire
+}
+
+// Build the `details` object carrying the specific transport failure that the
+// §21 PROTOCOL_ERROR code collapses (bad envelope / unsupported version / decode).
+// Allocated in the temp allocator so a rejected message frees with the request.
+@(private)
+reason_details :: proc(reason: string) -> json.Value {
+	d := make(json.Object, 1, context.temp_allocator)
+	d["reason"] = reason
+	return d
+}
+
+// A transport-level PROTOCOL_ERROR carrying its specific reason in details.
+@(private)
+protocol_error :: proc(message, reason: string) -> Protocol_Error {
+	return Protocol_Error {
+		code = error_code_string(.PROTOCOL_ERROR),
+		message = message,
+		details = reason_details(reason),
+	}
 }
 
 Response :: struct {
@@ -63,37 +84,36 @@ Response :: struct {
 // context.allocator so the Request outlives it. Nothing is cloned on a rejection
 // path, so a rejected message allocates nothing lasting.
 parse_request :: proc(data: string) -> (request: Request, err: Protocol_Error, ok: bool) {
+	// Every transport-level rejection is one code — PROTOCOL_ERROR (X5): the granular
+	// parse/version/decode failures collapse into it, and the specific failure is
+	// carried in details.reason so a client can still tell them apart.
 	value, parse_err := json.parse_string(data, allocator = context.temp_allocator)
 	if parse_err != .None {
-		return {}, Protocol_Error{code = "INVALID_MESSAGE", message = "could not parse the RPC request"}, false
+		return {}, protocol_error("could not parse the RPC request", "malformed_json"), false
 	}
 	obj, is_obj := value.(json.Object)
 	if !is_obj {
-		return {}, Protocol_Error{code = "INVALID_MESSAGE", message = "the RPC request must be a JSON object"}, false
+		return {}, protocol_error("the RPC request must be a JSON object", "not_an_object"), false
 	}
 
 	version, has_version := object_int(obj, "protocol")
 	if !has_version {
-		return {}, Protocol_Error{code = "INVALID_MESSAGE", message = "the RPC request is missing its protocol version"}, false
+		return {}, protocol_error("the RPC request is missing its protocol version", "missing_protocol"), false
 	}
 	if version != PROTOCOL_VERSION {
-		return {}, Protocol_Error {
-				code = "PROTOCOL_MISMATCH",
-				message = fmt.tprintf(
-					"unsupported protocol version %d (this runtime speaks %d)",
-					version,
-					PROTOCOL_VERSION,
-				),
-			}, false
+		return {}, protocol_error(
+			fmt.tprintf("unsupported protocol version %d (this runtime speaks %d)", version, PROTOCOL_VERSION),
+			"protocol_mismatch",
+		), false
 	}
 
 	if object_string(obj, "type") != "invoke" {
-		return {}, Protocol_Error{code = "INVALID_MESSAGE", message = `the RPC request type must be "invoke"`}, false
+		return {}, protocol_error(`the RPC request type must be "invoke"`, "bad_type"), false
 	}
 
 	id := object_string(obj, "id")
 	if id == "" {
-		return {}, Protocol_Error{code = "INVALID_MESSAGE", message = "the RPC request is missing its id"}, false
+		return {}, protocol_error("the RPC request is missing its id", "missing_id"), false
 	}
 
 	// Valid: clone the fields that must outlive the temporary parse tree.
@@ -131,6 +151,13 @@ serialize_response :: proc(response: Response) -> (data: string, ok: bool) {
 		write_json_string(&b, err.code)
 		strings.write_string(&b, `,"message":`)
 		write_json_string(&b, err.message)
+		// Optional operation (the command/capability name dispatch stamped). Fixed
+		// key order: after message, before details; absent ("") is omitted, so a
+		// pre-dispatch error keeps its shorter shape and determinism holds.
+		if err.operation != "" {
+			strings.write_string(&b, `,"operation":`)
+			write_json_string(&b, err.operation)
+		}
 		// Optional structured details, embedded as a JSON value (not a quoted
 		// string). Absent details (nil) simply omit the key, so a bare
 		// code/message error keeps its original shape. Determinism holds: details

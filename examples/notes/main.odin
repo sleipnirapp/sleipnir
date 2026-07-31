@@ -152,7 +152,7 @@ cmd_delete :: proc(ctx: ^sleipnir.Command_Context, req: Id_Request) -> (Empty, s
 // returns exported=false. A write failure is a structured EXPORT_FAILED.
 cmd_export :: proc(ctx: ^sleipnir.Command_Context, _: Empty) -> (Export_Response, sleipnir.Command_Error) {
 	path, accepted, derr := dialogs.save_file(
-		g.app,
+		sleipnir.native_window(g.app),
 		{
 			title = "Export notes",
 			default_name = "notes.md",
@@ -184,7 +184,7 @@ cmd_copy :: proc(ctx: ^sleipnir.Command_Context, req: Id_Request) -> (Empty, sle
 		return {}, store_error(gerr)
 	}
 	text := fmt.tprintf("%s\n\n%s", note.title, note.body)
-	if clipboard.write_text(g.app, text) != .None {
+	if clipboard.write_text(sleipnir.native_window(g.app), text) != .None {
 		return {}, sleipnir.command_error(CODE_CLIPBOARD, "could not write to the clipboard")
 	}
 	return {}, {}
@@ -297,6 +297,8 @@ main :: proc() {
 	sleipnir.command(app, "notes:delete", cmd_delete)
 	sleipnir.command(app, "notes:export", cmd_export)
 	sleipnir.command(app, "notes:copy", cmd_copy)
+	// notes:changed is a typed, registered event (S3) — declare it before emitting.
+	sleipnir.register_event(app, "notes:changed", Changed)
 
 	if run_err := sleipnir.run(app); run_err != .None {
 		fmt.eprintfln("[notes] run() failed: %v", run_err)

@@ -16,8 +16,8 @@ export default defineConfig({
   base: "./",
   resolve: {
     alias: {
-      "@sleipnir/api": fileURLToPath(
-        new URL("../../../frontend/packages/api/src/index.ts", import.meta.url),
+      "@sleipnir/runtime": fileURLToPath(
+        new URL("../../../frontend/packages/runtime/src/index.ts", import.meta.url),
       ),
     },
   },

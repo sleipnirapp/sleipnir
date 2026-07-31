@@ -1,4 +1,4 @@
-// @sleipnir/api — the framework-agnostic frontend SDK for the Sleipnir desktop
+// @sleipnir/runtime — the framework-agnostic frontend SDK for the Sleipnir desktop
 // runtime. Public surface only; internal helpers (bridge lookup, event receiver,
 // error normalisation, test hooks) stay unexported.
 //
@@ -18,5 +18,4 @@ export type {
   InvokeOptions,
   ResponseMessage,
   RuntimeInfo,
-  SleipnirErrorKind,
 } from "./types.ts";
