@@ -12,8 +12,8 @@ import "core:strings"
 //
 // Supported: bool; i8..i32/u8..u32/f32/f64 -> number; i64/u64 -> number (>2^53
 // caveat); string; enum -> named TS enum; struct -> interface (nested recurse);
-// []T / [N]T -> T[]; Maybe(T) field -> optional; Bytes -> Uint8Array (base64 wire);
-// json.Value -> unknown (reserved runtime events only).
+// []T / [N]T -> T[]; Maybe(T) field -> optional; Bytes -> base64 string (see the
+// Bytes note in typescript.odin); json.Value -> unknown (reserved runtime events).
 //
 // Rejected, naming Parent.field: raw pointers, procedures, maps, bare []u8 (use
 // Bytes), arbitrary unions, recursive types (cycle-detected). The rejection message

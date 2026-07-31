@@ -228,8 +228,9 @@ permission_granted :: proc(cfg: Capability_Config, permission: string) -> bool {
 }
 
 // Whether a scope list declares the $USER_SELECTED token (with or without a
-// trailing glob suffix), which gates dynamic per-path authorization (S5).
-@(private)
+// trailing glob suffix), which gates dynamic per-path authorization (S5). Exported
+// so the filesystem capability shares this one definition (it cannot be imported the
+// other way — runtime must not depend on capabilities).
 scopes_have_user_selected :: proc(scopes: []string) -> bool {
 	for scope in scopes {
 		base := strings.trim_suffix(scope, "/**")

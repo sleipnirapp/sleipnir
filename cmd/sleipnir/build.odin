@@ -215,12 +215,6 @@ executable_name :: proc(product_name: string, allocator := context.allocator) ->
 	return strings.clone(name, allocator)
 }
 
-// link_flags returns the base extra linker flags (WebKitGTK + C++ runtime only).
-@(private)
-link_flags :: proc(allocator := context.allocator) -> (string, bool) {
-	return link_flags_for(nil, allocator)
-}
-
 // link_flags_for returns the extra linker flags for a build, or ok=false (having
 // printed a diagnostic) when they cannot be resolved. On Linux this is the WebKitGTK
 // pkg-config link line, the app's declared `build.linkLibraries` pkg-config modules

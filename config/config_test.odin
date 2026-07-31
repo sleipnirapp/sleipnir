@@ -280,3 +280,16 @@ malformed_scope_array_is_rejected :: proc(t: ^testing.T) {
 	defer config_destroy(&c)
 	testing.expect_value(t, e.kind, Error_Kind.Wrong_Type)
 }
+
+@(test)
+malformed_filesystem_scope_is_rejected :: proc(t: ^testing.T) {
+	bad := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": { "filesystem": { "read": ["relative/not/allowed"] } }
+}`
+	c, e := load_bytes(transmute([]u8)string(bad), "/project", "test.json")
+	defer config_destroy(&c)
+	testing.expect_value(t, e.kind, Error_Kind.Wrong_Type)
+	testing.expect_value(t, e.path, "capabilities.filesystem.read")
+}

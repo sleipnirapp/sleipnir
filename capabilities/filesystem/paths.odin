@@ -341,15 +341,9 @@ has_dotdot :: proc(path: string) -> bool {
 	return false
 }
 
-// has_user_selected reports whether a scope list declares the $USER_SELECTED token
-// (with or without a trailing glob), which gates dynamic per-path authorization.
+// has_user_selected reports whether a scope list declares the $USER_SELECTED token,
+// which gates dynamic per-path authorization. Delegates to the runtime's single
+// definition (shared so the two packages can't drift).
 has_user_selected :: proc(scopes: []string) -> bool {
-	for scope in scopes {
-		base := strings.trim_suffix(scope, "/**")
-		base = strings.trim_suffix(base, "/*")
-		if base == "$USER_SELECTED" {
-			return true
-		}
-	}
-	return false
+	return runtime.scopes_have_user_selected(scopes)
 }

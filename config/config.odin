@@ -412,7 +412,40 @@ load_filesystem_caps :: proc(caps: json.Object, allocator: runtime.Allocator) ->
 		delete_string_slice(read, allocator)
 		return nil, nil, cerr
 	}
+	// A scope must be a supported path variable ($APP_DATA/$APP_CONFIG/$APP_CACHE/
+	// $USER_SELECTED) or an absolute path; a malformed scope fails validation (§4)
+	// rather than being silently dropped by the filesystem capability.
+	if bad, ok := first_malformed_scope(read); !ok {
+		delete_string_slice(read, allocator)
+		delete_string_slice(write, allocator)
+		return nil, nil, err(.Wrong_Type, "capabilities.filesystem.read", strings.concatenate({"malformed scope: ", bad}, context.temp_allocator), allocator)
+	}
+	if bad, ok := first_malformed_scope(write); !ok {
+		delete_string_slice(read, allocator)
+		delete_string_slice(write, allocator)
+		return nil, nil, err(.Wrong_Type, "capabilities.filesystem.write", strings.concatenate({"malformed scope: ", bad}, context.temp_allocator), allocator)
+	}
 	return read, write, {}
+}
+
+// first_malformed_scope returns the first scope that is neither a supported $APP_*/
+// $USER_SELECTED variable nor an absolute path; ok=true when every scope is valid.
+@(private)
+first_malformed_scope :: proc(scopes: []string) -> (bad: string, ok: bool) {
+	for scope in scopes {
+		base := strings.trim_suffix(scope, "/**")
+		base = strings.trim_suffix(base, "/*")
+		switch {
+		case base == "$USER_SELECTED":
+		case strings.has_prefix(base, "$APP_DATA"):
+		case strings.has_prefix(base, "$APP_CONFIG"):
+		case strings.has_prefix(base, "$APP_CACHE"):
+		case filepath.is_abs(base):
+		case:
+			return scope, false
+		}
+	}
+	return "", true
 }
 
 // load_string_array reads an optional array-of-strings field, cloning each element

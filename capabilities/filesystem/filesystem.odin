@@ -28,8 +28,9 @@ Read_Text_Result :: struct {
 	content: string `json:"content"`,
 }
 
-// Binary payloads ride the Bytes contract type (base64 on the wire, Uint8Array in
-// generated TS — see runtime.Bytes).
+// Binary payloads ride the Bytes contract type: base64 on the wire, and a base64
+// `string` in generated TypeScript for 0.3.0 (see runtime.Bytes for the deviation
+// from the originally-planned Uint8Array).
 Read_Bytes_Result :: struct {
 	data: runtime.Bytes `json:"data"`,
 }
