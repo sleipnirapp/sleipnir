@@ -2,6 +2,7 @@ package main
 
 import "core:fmt"
 import "core:os"
+import "core:strings"
 
 // The `sleipnir` command-line tool. It orchestrates the understandable build
 // steps a developer would otherwise run by hand (see AGENTS.md > CLI): it reads
@@ -21,9 +22,12 @@ import "core:os"
 USAGE :: `sleipnir — build tool for Sleipnir applications
 
 usage:
-    sleipnir build [project]    build the standalone embedded executable
-    sleipnir dev   [project]    start the dev server, launch the app, and
-                                rebuild + restart it as Odin sources change
+    sleipnir build    [project]           build the standalone embedded executable
+    sleipnir dev      [project]           start the dev server, launch the app, and
+                                          rebuild + restart it as Odin sources change
+    sleipnir generate [project] [--check] regenerate the app's contract + TypeScript
+                                          (--check: verify up-to-date, write nothing)
+    sleipnir inspect  [project]           print the app's capabilities and native APIs
 
     project   path to a sleipnir.json file, or a directory containing one
               (default: ./sleipnir.json)
@@ -40,6 +44,11 @@ main :: proc() {
 		os.exit(run_build(project_arg("build")))
 	case "dev":
 		os.exit(run_dev(project_arg("dev")))
+	case "generate":
+		project, check, runtime_dir := generate_args()
+		os.exit(run_generate(project, runtime_dir, check))
+	case "inspect":
+		os.exit(run_inspect(project_arg("inspect")))
 	case "-h", "--help", "help":
 		fmt.print(USAGE)
 		os.exit(0)
@@ -48,6 +57,37 @@ main :: proc() {
 		fmt.eprint(USAGE)
 		os.exit(2)
 	}
+}
+
+// generate_args parses `sleipnir generate [project] [--check] [--runtime <dir>]`.
+// Flags may appear in any order; the lone non-flag argument is the project path.
+generate_args :: proc() -> (project: string, check: bool, runtime_dir: string) {
+	project = "sleipnir.json"
+	rest := os.args[2:]
+	i := 0
+	for i < len(rest) {
+		arg := rest[i]
+		switch {
+		case arg == "--check":
+			check = true
+		case arg == "--runtime":
+			if i + 1 >= len(rest) {
+				fmt.eprintln("error: --runtime requires a directory argument")
+				fmt.eprint(USAGE)
+				os.exit(2)
+			}
+			i += 1
+			runtime_dir = rest[i]
+		case strings.has_prefix(arg, "-"):
+			fmt.eprintfln("error: unknown generate flag %q", arg)
+			fmt.eprint(USAGE)
+			os.exit(2)
+		case:
+			project = arg
+		}
+		i += 1
+	}
+	return project, check, runtime_dir
 }
 
 // project_arg resolves the single optional project argument shared by `build`

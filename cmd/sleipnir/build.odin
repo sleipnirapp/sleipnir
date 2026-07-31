@@ -69,9 +69,18 @@ run_build :: proc(project: string) -> int {
 	}
 
 	// 4. Pack frontend/dist into the embedded .slpassets archive, written into the
-	// runtime's generated package so the compile step below embeds it.
+	// app's own generated package (beside its config) so the compile step embeds it,
+	// and emit the capability grants from sleipnir.json into the same package so the
+	// runtime compiles in exactly the declared permissions.
 	generated_dir, _ := filepath.join({project_dir, GENERATED_PACKAGE_DIR})
 	defer delete(generated_dir)
+	if err := os.make_directory_all(generated_dir); err != nil && !os.is_dir(generated_dir) {
+		fmt.eprintfln("error: could not create %s", generated_dir)
+		return 1
+	}
+	if !emit_capabilities_file(generated_dir, c.capabilities) {
+		return 1
+	}
 	pack_cmd := []string {
 		"odin",
 		"run",
@@ -97,12 +106,12 @@ run_build :: proc(project: string) -> int {
 	exe_path, _ := filepath.join({c.build.output_dir, exe_name})
 	defer delete(exe_path)
 
-	flags, flags_ok := link_flags()
+	flags, flags_ok := link_flags_for(c.build.link_libraries)
 	if !flags_ok {
 		return 1
 	}
 	defer delete(flags)
-	build_cmd := build_args(c.build.odin_entry, exe_path, flags)
+	build_cmd := build_args(c.build.odin_entry, project_dir, exe_path, flags)
 	defer delete_command(build_cmd)
 	if !run_command(build_cmd, project_dir) {
 		fmt.eprintln("error: odin build failed")
@@ -140,7 +149,7 @@ resolve_config_path :: proc(project: string) -> (string, bool) {
 // tested. Every element is owned by `allocator`; free with delete_command.
 @(private)
 build_args :: proc(
-	odin_entry, exe_path, flags: string,
+	odin_entry, project_dir, exe_path, flags: string,
 	allocator := context.allocator,
 ) -> []string {
 	out := make([dynamic]string, 0, 8, allocator)
@@ -148,6 +157,9 @@ build_args :: proc(
 	append(&out, strings.clone("build", allocator))
 	append(&out, strings.clone(odin_entry, allocator))
 	append(&out, strings.concatenate({"-define:SLEIPNIR_ASSET_MODE=", ASSET_MODE_EMBEDDED}, allocator))
+	// The runtime resolves its embedded assets + capability grants through the `gen:`
+	// collection rooted at the app's project directory (X3).
+	append(&out, strings.concatenate({"-collection:gen=", project_dir}, allocator))
 	append(&out, strings.clone("-o:speed", allocator))
 	append(&out, strings.concatenate({"-out:", exe_path}, allocator))
 	if flags != "" {
@@ -200,18 +212,32 @@ executable_name :: proc(product_name: string, allocator := context.allocator) ->
 	return strings.clone(name, allocator)
 }
 
-// link_flags returns the extra linker flags the `odin build` needs, or ok=false
-// (having printed a diagnostic) when they cannot be resolved. On Linux this is
-// the WebKitGTK pkg-config link line plus the C++ runtime (libwebview.a is C++).
+// link_flags returns the base extra linker flags (WebKitGTK + C++ runtime only).
 @(private)
 link_flags :: proc(allocator := context.allocator) -> (string, bool) {
+	return link_flags_for(nil, allocator)
+}
+
+// link_flags_for returns the extra linker flags for a build, or ok=false (having
+// printed a diagnostic) when they cannot be resolved. On Linux this is the WebKitGTK
+// pkg-config link line, the app's declared `build.linkLibraries` pkg-config modules
+// (X3 — deny-by-default: an app links only what it declares), plus the C++ runtime
+// (libwebview.a is C++). A faithful port of the Makefile's NOTES_LDFLAGS, kept a
+// pure pkg-config call.
+@(private)
+link_flags_for :: proc(libraries: []string, allocator := context.allocator) -> (string, bool) {
 	when ODIN_OS == .Linux {
+		modules := make([dynamic]string, context.temp_allocator)
+		append(&modules, "pkg-config", "--libs", WEBKIT_PKG)
+		for lib in libraries {
+			append(&modules, lib)
+		}
 		state, out, _, err := os.process_exec(
-			os.Process_Desc{command = {"pkg-config", "--libs", WEBKIT_PKG}},
+			os.Process_Desc{command = modules[:]},
 			context.temp_allocator,
 		)
 		if err != nil || !state.exited || state.exit_code != 0 {
-			fmt.eprintfln("error: pkg-config --libs %s failed (is WebKitGTK installed?)", WEBKIT_PKG)
+			fmt.eprintfln("error: pkg-config --libs failed (are WebKitGTK and the declared linkLibraries installed?)")
 			return "", false
 		}
 		libs := strings.trim_space(string(out))

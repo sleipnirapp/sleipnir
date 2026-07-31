@@ -2,6 +2,7 @@ package sleipnir
 
 import "core:fmt"
 import "core:mem"
+import "core:os"
 import "core:strings"
 import "core:sync"
 import "../archive"
@@ -141,7 +142,20 @@ create :: proc(config: App_Config) -> (app: ^App, err: Error) {
 	app.fs_auth = make(map[string]Fs_Auth_Entry, allocator)
 	// The caller-owned state pointer is carried verbatim (F3): never copied or freed.
 	app.user_state = config.state
+	// Copy the compiled-in capability grants (X1). The `generated` package holds them
+	// as plain data (deny-all until `sleipnir generate`/`build` rewrites it); the
+	// slices are static, compiled-in storage, so referencing them is leak-free and
+	// they need no freeing. A binary built without generation denies every capability.
+	app.capability_config = grants_from_generated()
 	app.state = .Created
+
+	// Headless contract-generation build (F2): no WebView, no bridge — just the
+	// registries, so run() can walk them and dump the contract. register_builtins is
+	// still needed so reserved commands/events appear in the contract.
+	when SLEIPNIR_MODE == "generate" {
+		register_builtins(app)
+		return app, .None
+	}
 
 	if e := create_window(app); e != .None {
 		// create_window may have opened the WebView before a later load step
@@ -173,6 +187,12 @@ create :: proc(config: App_Config) -> (app: ^App, err: Error) {
 // teardown race. Returns .Invalid_State (without entering the loop) if called
 // anywhere but the Created state, and .None once the loop has returned normally.
 run :: proc(app: ^App) -> Error {
+	// Contract-generation build: instead of an event loop, walk the registries, dump
+	// the contract (or inspect), and exit. The app's main() is unchanged — this
+	// divert is what makes `sleipnir generate`/`inspect` reflect the exact served set.
+	when SLEIPNIR_MODE == "generate" {
+		os.exit(run_generate_mode(app))
+	}
 	if sync.atomic_load(&app.state) != .Created {
 		fmt.eprintln("[sleipnir] run() ignored: app is not in the Created state")
 		return .Invalid_State

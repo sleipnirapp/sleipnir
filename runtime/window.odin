@@ -3,7 +3,7 @@ package sleipnir
 import "core:fmt"
 import "core:strings"
 import "../archive"
-import "../generated"
+import "gen:generated"
 import webview "../platform/webview"
 
 // Where the window loads its frontend from, fixed at build time (see App_Config's
@@ -37,6 +37,23 @@ create_window :: proc(app: ^App) -> (err: Error) {
 		return load_dev(app)
 	} else {
 		return load_embedded(app)
+	}
+}
+
+// grants_from_generated maps the compiled-in capability grants (plain data in the
+// generated package) onto the runtime's Capability_Config. Kept here beside the
+// other `generated` package use so the collection import stays in one file. The
+// filesystem scope slices are static compiled-in storage — referenced, never freed.
+@(private)
+grants_from_generated :: proc() -> Capability_Config {
+	g := generated.CAPABILITY_CONFIG
+	return Capability_Config {
+		dialog_open = g.dialog_open,
+		dialog_save = g.dialog_save,
+		clipboard_read = g.clipboard_read,
+		clipboard_write = g.clipboard_write,
+		fs_read = g.fs_read,
+		fs_write = g.fs_write,
 	}
 }
 

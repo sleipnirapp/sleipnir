@@ -141,7 +141,7 @@ build :: proc(spec: Spec, allocator := context.allocator) -> (Resolved, Contract
 		if !ok {
 			return r, Contract_Error{message = strings.concatenate({"command name does not map to a wrapper path: ", c.name}, allocator)}
 		}
-		path := strings.concatenate({"commands.", group, ".", leaf}, context.temp_allocator)
+		path := group == "" ? strings.concatenate({"commands.", leaf}, context.temp_allocator) : strings.concatenate({"commands.", group, ".", leaf}, context.temp_allocator)
 		if seen_paths[path] {
 			return r, Contract_Error{message = strings.concatenate({"two entries map to the same wrapper path: ", path}, allocator)}
 		}

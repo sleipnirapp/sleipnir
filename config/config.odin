@@ -35,15 +35,31 @@ Config :: struct {
 	version:      string,
 	build:        Build_Config,
 	window:       Window_Config,
+	capabilities: Capabilities_Config, // declared native-capability grants (X1)
 }
 
 Build_Config :: struct {
 	before_dev_command:   string,
 	before_build_command: string,
 	dev_url:              string,
-	frontend_dist:        string, // resolved from the config file's directory
-	odin_entry:           string, // resolved from the config file's directory
-	output_dir:           string, // resolved from the config file's directory
+	frontend_dist:        string,   // resolved from the config file's directory
+	odin_entry:           string,   // resolved from the config file's directory
+	output_dir:           string,   // resolved from the config file's directory
+	link_libraries:       []string, // pkg-config module names to link (X3), e.g. ["gtk+-3.0","sqlite3"]
+}
+
+// The application's declared native-capability grants (ticket X1,
+// docs/capabilities.md). Deny-by-default: an empty value grants nothing. The CLI
+// emits this into generated/capabilities.odin, which the runtime compiles in and
+// the authorize() gate enforces. Read and write filesystem scopes are separate glob
+// lists; a "$USER_SELECTED" entry gates dynamic per-path authorization.
+Capabilities_Config :: struct {
+	dialog_open:     bool,
+	dialog_save:     bool,
+	clipboard_read:  bool,
+	clipboard_write: bool,
+	fs_read:         []string,
+	fs_write:        []string,
 }
 
 Window_Config :: struct {
@@ -120,7 +136,7 @@ load_bytes :: proc(
 	}
 
 	// Unknown top-level fields are surfaced, never ignored.
-	if key, found := first_unknown(root, {"productName", "identifier", "version", "build", "window"});
+	if key, found := first_unknown(root, {"productName", "identifier", "version", "build", "window", "capabilities"});
 	   found {
 		return {}, err(.Unknown_Field, key, "unknown field", allocator)
 	}
@@ -153,6 +169,11 @@ load_bytes :: proc(
 		return {}, verr
 	}
 
+	if c.capabilities, verr = load_capabilities(root, allocator); verr.kind != .None {
+		delete_config(&c, allocator)
+		return {}, verr
+	}
+
 	return c, {}
 }
 
@@ -172,8 +193,19 @@ delete_config :: proc(c: ^Config, allocator: runtime.Allocator) {
 	delete(c.build.frontend_dist, allocator)
 	delete(c.build.odin_entry, allocator)
 	delete(c.build.output_dir, allocator)
+	delete_string_slice(c.build.link_libraries, allocator)
 	delete(c.window.title, allocator)
+	delete_string_slice(c.capabilities.fs_read, allocator)
+	delete_string_slice(c.capabilities.fs_write, allocator)
 	c^ = {}
+}
+
+@(private)
+delete_string_slice :: proc(s: []string, allocator: runtime.Allocator) {
+	for item in s {
+		delete(item, allocator)
+	}
+	delete(s, allocator)
 }
 
 @(private)
@@ -202,6 +234,7 @@ load_build :: proc(
 			"frontendDist",
 			"odinEntry",
 			"outputDir",
+			"linkLibraries",
 		},
 	); found {
 		return {}, err(
@@ -260,6 +293,15 @@ load_build :: proc(
 	b.frontend_dist = resolve_path(base_dir, dist, allocator)
 	b.odin_entry = resolve_path(base_dir, entry, allocator)
 	b.output_dir = resolve_path(base_dir, out, allocator)
+
+	// linkLibraries: an optional array of pkg-config module names (X3). Absent -> nil.
+	if libs, libs_err := load_string_array(obj, "linkLibraries", "build.linkLibraries", allocator);
+	   libs_err.kind != .None {
+		delete_build(&b, allocator)
+		return {}, libs_err
+	} else {
+		b.link_libraries = libs
+	}
 	return b, {}
 }
 
@@ -271,7 +313,133 @@ delete_build :: proc(b: ^Build_Config, allocator: runtime.Allocator) {
 	delete(b.frontend_dist, allocator)
 	delete(b.odin_entry, allocator)
 	delete(b.output_dir, allocator)
+	delete_string_slice(b.link_libraries, allocator)
 	b^ = {}
+}
+
+// load_capabilities parses the optional top-level `capabilities` block (X1). Absent
+// means deny-all. Unknown groups/fields and malformed scopes fail validation.
+@(private)
+load_capabilities :: proc(root: json.Object, allocator: runtime.Allocator) -> (Capabilities_Config, Config_Error) {
+	c: Capabilities_Config
+	raw, has := root["capabilities"]
+	if !has {
+		return c, {}
+	}
+	obj, is_obj := raw.(json.Object)
+	if !is_obj {
+		return {}, err(.Wrong_Type, "capabilities", "field must be a JSON object", allocator)
+	}
+	if key, found := first_unknown(obj, {"dialog", "clipboard", "filesystem"}); found {
+		return {}, err(.Unknown_Field, join_path("capabilities", key, context.temp_allocator), "unknown field", allocator)
+	}
+
+	verr: Config_Error
+	if c.dialog_open, c.dialog_save, verr = load_dialog_caps(obj, allocator); verr.kind != .None {
+		return {}, verr
+	}
+	if c.clipboard_read, c.clipboard_write, verr = load_clipboard_caps(obj, allocator); verr.kind != .None {
+		return {}, verr
+	}
+	if c.fs_read, c.fs_write, verr = load_filesystem_caps(obj, allocator); verr.kind != .None {
+		delete_string_slice(c.fs_read, allocator)
+		return {}, verr
+	}
+	return c, {}
+}
+
+@(private)
+load_dialog_caps :: proc(caps: json.Object, allocator: runtime.Allocator) -> (open: bool, save: bool, cerr: Config_Error) {
+	raw, has := caps["dialog"]
+	if !has {
+		return false, false, {}
+	}
+	obj, is_obj := raw.(json.Object)
+	if !is_obj {
+		return false, false, err(.Wrong_Type, "capabilities.dialog", "field must be a JSON object", allocator)
+	}
+	if key, found := first_unknown(obj, {"open", "save"}); found {
+		return false, false, err(.Unknown_Field, join_path("capabilities.dialog", key, context.temp_allocator), "unknown field", allocator)
+	}
+	if open, cerr = optional_bool(obj, "open", "capabilities.dialog.open", false); cerr.kind != .None {
+		return false, false, clone_err(cerr, allocator)
+	}
+	if save, cerr = optional_bool(obj, "save", "capabilities.dialog.save", false); cerr.kind != .None {
+		return false, false, clone_err(cerr, allocator)
+	}
+	return open, save, {}
+}
+
+@(private)
+load_clipboard_caps :: proc(caps: json.Object, allocator: runtime.Allocator) -> (read: bool, write: bool, cerr: Config_Error) {
+	raw, has := caps["clipboard"]
+	if !has {
+		return false, false, {}
+	}
+	obj, is_obj := raw.(json.Object)
+	if !is_obj {
+		return false, false, err(.Wrong_Type, "capabilities.clipboard", "field must be a JSON object", allocator)
+	}
+	if key, found := first_unknown(obj, {"readText", "writeText"}); found {
+		return false, false, err(.Unknown_Field, join_path("capabilities.clipboard", key, context.temp_allocator), "unknown field", allocator)
+	}
+	if read, cerr = optional_bool(obj, "readText", "capabilities.clipboard.readText", false); cerr.kind != .None {
+		return false, false, clone_err(cerr, allocator)
+	}
+	if write, cerr = optional_bool(obj, "writeText", "capabilities.clipboard.writeText", false); cerr.kind != .None {
+		return false, false, clone_err(cerr, allocator)
+	}
+	return read, write, {}
+}
+
+@(private)
+load_filesystem_caps :: proc(caps: json.Object, allocator: runtime.Allocator) -> (read: []string, write: []string, cerr: Config_Error) {
+	raw, has := caps["filesystem"]
+	if !has {
+		return nil, nil, {}
+	}
+	obj, is_obj := raw.(json.Object)
+	if !is_obj {
+		return nil, nil, err(.Wrong_Type, "capabilities.filesystem", "field must be a JSON object", allocator)
+	}
+	if key, found := first_unknown(obj, {"read", "write"}); found {
+		return nil, nil, err(.Unknown_Field, join_path("capabilities.filesystem", key, context.temp_allocator), "unknown field", allocator)
+	}
+	if read, cerr = load_string_array(obj, "read", "capabilities.filesystem.read", allocator); cerr.kind != .None {
+		return nil, nil, cerr
+	}
+	if write, cerr = load_string_array(obj, "write", "capabilities.filesystem.write", allocator); cerr.kind != .None {
+		delete_string_slice(read, allocator)
+		return nil, nil, cerr
+	}
+	return read, write, {}
+}
+
+// load_string_array reads an optional array-of-strings field, cloning each element
+// into `allocator`. Absent -> nil; a non-array or a non-string element fails.
+@(private)
+load_string_array :: proc(obj: json.Object, key, path: string, allocator: runtime.Allocator) -> ([]string, Config_Error) {
+	raw, has := obj[key]
+	if !has {
+		return nil, {}
+	}
+	arr, is_arr := raw.(json.Array)
+	if !is_arr {
+		return nil, err(.Wrong_Type, path, "field must be an array of strings", allocator)
+	}
+	out := make([dynamic]string, 0, len(arr), allocator)
+	for item in arr {
+		s, is_string := item.(json.String)
+		if !is_string {
+			for existing in out {
+				delete(existing, allocator)
+			}
+			delete(out)
+			return nil, err(.Wrong_Type, path, "array must contain only strings", allocator)
+		}
+		append(&out, strings.clone(s, allocator))
+	}
+	return out[:], {}
 }
 
 @(private)

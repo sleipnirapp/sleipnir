@@ -31,3 +31,8 @@ platform/webview/native/libwebview.a
 # OS / editor
 .DS_Store
 *.swp
+
+# `sleipnir generate`/`inspect` compile a throwaway headless binary into <project>/generated
+**/generated/.sleipnir-generate
+# The hello demo's generated frontend slice is not committed (Notes is the vehicle)
+/frontend/src/generated/

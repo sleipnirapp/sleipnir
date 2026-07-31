@@ -35,20 +35,28 @@ capability_dotted :: proc(command: string, allocator := context.allocator) -> (s
 	return strings.to_string(b), true
 }
 
-// command_group_leaf maps an application command "notes:create" to its group and
-// camelCase leaf ("notes", "create"). ok=false unless the name has exactly two
-// non-empty, identifier-valid segments.
+// command_group_leaf maps an application command to its group and camelCase leaf:
+// "notes:create" -> ("notes","create") and a single-segment "greet" -> ("","greet")
+// (an ungrouped top-level command). ok=false for zero or 3+ segments, or a segment
+// that is not a valid identifier after camelCasing.
 command_group_leaf :: proc(command: string, allocator := context.allocator) -> (group: string, leaf: string, ok: bool) {
 	segments := strings.split(command, ":", context.temp_allocator)
-	if len(segments) != 2 {
-		return "", "", false
+	switch len(segments) {
+	case 1:
+		l := to_camel(segments[0], context.temp_allocator)
+		if !is_ident(l) {
+			return "", "", false
+		}
+		return "", strings.clone(l, allocator), true
+	case 2:
+		g := to_camel(segments[0], context.temp_allocator)
+		l := to_camel(segments[1], context.temp_allocator)
+		if !is_ident(g) || !is_ident(l) {
+			return "", "", false
+		}
+		return strings.clone(g, allocator), strings.clone(l, allocator), true
 	}
-	g := to_camel(segments[0], context.temp_allocator)
-	l := to_camel(segments[1], context.temp_allocator)
-	if !is_ident(g) || !is_ident(l) {
-		return "", "", false
-	}
-	return strings.clone(g, allocator), strings.clone(l, allocator), true
+	return "", "", false
 }
 
 // to_camel converts a kebab-case segment to camelCase: "open-file" -> "openFile".

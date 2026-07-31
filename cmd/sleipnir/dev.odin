@@ -99,11 +99,26 @@ run_dev :: proc(project: string) -> int {
 
 	// Resolve the compile invocation once; reused for the initial build and every
 	// rebuild. Link flags are the one platform-specific step (see build.odin).
-	flags, flags_ok := link_flags()
+	flags, flags_ok := link_flags_for(c.build.link_libraries)
 	if !flags_ok {
 		return 1
 	}
 	defer delete(flags)
+
+	// Emit the capability grants (and, if absent, an asset holder) so the dev build
+	// compiles in the same declared permissions production enforces.
+	generated_dir, _ := filepath.join({project_dir, GENERATED_PACKAGE_DIR})
+	defer delete(generated_dir)
+	if err := os.make_directory_all(generated_dir); err != nil && !os.is_dir(generated_dir) {
+		fmt.eprintfln("error: could not create %s", generated_dir)
+		return 1
+	}
+	if !emit_capabilities_file(generated_dir, c.capabilities) {
+		return 1
+	}
+	if !ensure_asset_holder(generated_dir) {
+		return 1
+	}
 
 	if err := os.make_directory_all(c.build.output_dir);
 	   err != nil && !os.is_dir(c.build.output_dir) {
@@ -117,7 +132,7 @@ run_dev :: proc(project: string) -> int {
 	exe_path, _ := filepath.join({c.build.output_dir, dev_exe})
 	defer delete(exe_path)
 
-	build_cmd := dev_build_args(c.build.odin_entry, exe_path, flags)
+	build_cmd := dev_build_args(c.build.odin_entry, project_dir, exe_path, flags)
 	defer delete_command(build_cmd)
 
 	// 2. Start (and take ownership of) the frontend dev server, if configured.
@@ -222,14 +237,15 @@ run_dev :: proc(project: string) -> int {
 // delete_command (shared with build.odin).
 @(private)
 dev_build_args :: proc(
-	odin_entry, exe_path, flags: string,
+	odin_entry, project_dir, exe_path, flags: string,
 	allocator := context.allocator,
 ) -> []string {
-	out := make([dynamic]string, 0, 6, allocator)
+	out := make([dynamic]string, 0, 7, allocator)
 	append(&out, strings.clone("odin", allocator))
 	append(&out, strings.clone("build", allocator))
 	append(&out, strings.clone(odin_entry, allocator))
 	append(&out, strings.concatenate({"-define:SLEIPNIR_ASSET_MODE=", ASSET_MODE_DEV}, allocator))
+	append(&out, strings.concatenate({"-collection:gen=", project_dir}, allocator))
 	append(&out, strings.concatenate({"-out:", exe_path}, allocator))
 	if flags != "" {
 		append(&out, strings.concatenate({"-extra-linker-flags:", flags}, allocator))

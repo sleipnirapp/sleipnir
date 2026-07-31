@@ -41,7 +41,7 @@ executable_name_slugifies :: proc(t: ^testing.T) {
 
 @(test)
 build_args_is_release_embedded :: proc(t: ^testing.T) {
-	args := build_args("./examples/hello", "./build/sleipnir-hello", "-lwebkit2gtk-4.1 -lstdc++")
+	args := build_args("./examples/hello", "/proj", "./build/sleipnir-hello", "-lwebkit2gtk-4.1 -lstdc++")
 	defer delete_command(args)
 
 	testing.expect(t, len(args) >= 2 && args[0] == "odin" && args[1] == "build", "invokes `odin build`")
@@ -66,7 +66,7 @@ build_args_is_release_embedded :: proc(t: ^testing.T) {
 
 @(test)
 build_args_omits_empty_link_flags :: proc(t: ^testing.T) {
-	args := build_args("./examples/hello", "./build/app", "")
+	args := build_args("./examples/hello", "/proj", "./build/app", "")
 	defer delete_command(args)
 	for a in args {
 		testing.expect(t, a != "-extra-linker-flags:", "no empty link-flags argument is emitted")

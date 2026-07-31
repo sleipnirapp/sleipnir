@@ -210,20 +210,31 @@ emit_command_wrappers :: proc(b: ^strings.Builder, r: ^Resolved) {
 	slice.sort_by(entries, proc(a, b: Resolved_Command) -> bool {return a.name < b.name})
 
 	strings.write_string(b, "export const commands = {\n")
-	// Group by command group (first ':' segment).
+
+	// Ungrouped (single-segment) commands become top-level methods.
+	for e in entries {
+		group, leaf, _ := command_group_leaf(e.name, context.temp_allocator)
+		if group != "" {
+			continue
+		}
+		emit_wrapper_method(b, leaf, e.name, e.request, e.response, "invoke")
+	}
+
+	// Grouped commands nest under their group object.
 	groups := command_groups(entries[:])
 	defer delete(groups)
 	for group in groups {
-		g_camel, _, _ := command_group_leaf(strings.concatenate({group, ":x"}, context.temp_allocator), context.temp_allocator)
+		if group == "" {
+			continue
+		}
 		strings.write_string(b, "  ")
-		strings.write_string(b, g_camel)
+		strings.write_string(b, group)
 		strings.write_string(b, ": {\n")
 		for e in entries {
-			eg, _ := split_command(e.name)
+			eg, leaf, _ := command_group_leaf(e.name, context.temp_allocator)
 			if eg != group {
 				continue
 			}
-			_, leaf, _ := command_group_leaf(e.name, context.temp_allocator)
 			strings.write_string(b, "  ") // extra indent inside nested object
 			emit_wrapper_method(b, leaf, e.name, e.request, e.response, "invoke")
 		}
@@ -247,16 +258,17 @@ emit_event_wrappers :: proc(b: ^strings.Builder, r: ^Resolved) {
 	groups := event_groups(entries[:])
 	defer delete(groups)
 	for group in groups {
-		g_camel, _, _ := command_group_leaf(strings.concatenate({group, ":x"}, context.temp_allocator), context.temp_allocator)
+		if group == "" {
+			continue
+		}
 		strings.write_string(b, "  ")
-		strings.write_string(b, g_camel)
+		strings.write_string(b, group)
 		strings.write_string(b, ": {\n")
 		for e in entries {
-			eg, _ := split_command(e.name)
+			eg, leaf, _ := command_group_leaf(e.name, context.temp_allocator)
 			if eg != group {
 				continue
 			}
-			_, leaf, _ := command_group_leaf(e.name, context.temp_allocator)
 			payload := e.payload == "" ? "void" : ts_type(e.payload, true)
 			strings.write_string(b, "    ")
 			strings.write_string(b, leaf)
@@ -333,7 +345,7 @@ ordered_groups :: proc(entries: []Resolved_Capability) -> [dynamic]string {
 command_groups :: proc(entries: []Resolved_Command) -> [dynamic]string {
 	out := make([dynamic]string, 0, len(entries))
 	for e in entries {
-		g, _ := split_command(e.name)
+		g, _, _ := command_group_leaf(e.name, context.temp_allocator)
 		if !contains_str(out[:], g) {
 			append(&out, g)
 		}
@@ -345,7 +357,7 @@ command_groups :: proc(entries: []Resolved_Command) -> [dynamic]string {
 event_groups :: proc(entries: []Resolved_Event) -> [dynamic]string {
 	out := make([dynamic]string, 0, len(entries))
 	for e in entries {
-		g, _ := split_command(e.name)
+		g, _, _ := command_group_leaf(e.name, context.temp_allocator)
 		if !contains_str(out[:], g) {
 			append(&out, g)
 		}
