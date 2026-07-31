@@ -85,6 +85,7 @@ check: libwebview        ## Type-check every Odin package
 	odin check clipboard -no-entry-point
 	odin check capabilities -no-entry-point
 	odin check capabilities/filesystem -no-entry-point
+	odin check contract -no-entry-point
 	odin check archive -no-entry-point
 	odin check config -no-entry-point
 	odin check generated -no-entry-point
@@ -130,6 +131,10 @@ test: libwebview generate ## Run the Odin tests
 	# security units — traversal, symlink escape, selected-path grants, binary
 	# round-trip — run headless with no link flags at all.
 	odin test capabilities/filesystem
+	# The contract type-system + JSON/TS generator is stdlib + core:reflect only (it
+	# walks base:runtime Type_Info, never importing the sleipnir runtime), so its
+	# determinism + rejection units also run headless with no link flags.
+	odin test contract
 	# The Notes example's store is a pure domain + SQLite package (no runtime/GTK),
 	# so its deterministic units run headless against an in-memory database, linking
 	# only libsqlite3.
