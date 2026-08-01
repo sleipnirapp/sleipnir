@@ -204,24 +204,40 @@ request_exit :: proc(app: ^App, reason: Application_Exit_Reason) -> Error {
 	return .None
 }
 
-// The deterministic shutdown sequence (prompt §30). Runs while the app is Stopping, after
-// the native loop has returned, in a fixed, documented order. Subsystems that do not exist
-// yet (windows/tray/menus) are no-op hooks the later tickets fill in; the hardening ticket
-// (16) completes and tests the full order once the tray/menu threading model is known.
+// The deterministic shutdown sequence (prompt §30). Runs while the app is Stopping, after the
+// native loop has returned, in a fixed, documented order that respects the toolkit constraints.
+// Every subsystem is now real (windows/tray/menus/tasks all exist), so each step below does its
+// actual work; the order is what the guarantees depend on and is what the shutdown tests lock in
+// (shutdown_test.odin, prompt §34 "Shutdown"). Idempotent: every hook no-ops on a second run, so
+// re-entering the sequence is safe and every native resource is released exactly once.
 //
-// Order (the parts that exist today are live; the rest are seams):
-//   1. reject new commands/tasks/windows/tray/menus  — already enforced by the .Stopping
-//      state guard at each registration/start site; nothing to do here.
-//   2. cancel + join task workers                    — shutdown_tasks (application state
-//      outlives the workers, prompt §30 / X6).
-//   3. close/destroy all windows                     — shutdown_windows (no-op until 05/06).
-//   4. destroy the tray                              — shutdown_tray (no-op until 11).
-//   5. destroy native menus                          — shutdown_menus (no-op until 10).
-//   6. revoke temporary filesystem authorizations    — after the workers are joined (S5/X6).
-//   7. drain/reject queued events                    — drain_events (emit already refuses
-//      once state left Running; the frontend-promise rejection lands in hardening).
-//   8. release platform resources / stop the loop     — destroy() frees the WebView; the loop
-//      has already returned here. emit stopped (best-effort).
+// Order and why it is this order:
+//   1. reject new commands/tasks/windows/tray/menus  — already enforced by the `>= .Stopping`
+//      state guard at each registration/start/dispatch site (tasks.task_start, window/tray/menu
+//      ops, and application command dispatch), so there is nothing to do at this step: no new
+//      work can enter once begin_shutdown moved the state to Stopping BEFORE this runs.
+//   2. cancel + join task workers                    — shutdown_tasks. Workers are cancelled and
+//      JOINED here, first, so the application state provably OUTLIVES every task (prompt §30 /
+//      X6): nothing frees below runs while a worker is still touching app state. A worker that
+//      finishes during the join emits its terminal event, but emit's Running-only guard drops it
+//      (state is Stopping) — no eval into a page that is about to be torn down.
+//   3. close/destroy all windows                     — shutdown_windows → window_close_all.
+//      Secondary windows' native handles are destroyed (their in-window menubars are children and
+//      die with them); the main window's shared handle is left for destroy() to free once. After
+//      this the registry is empty, so no window can emit or be targeted.
+//   4. destroy the tray                              — shutdown_tray. The tray is NOT a child of
+//      any window, so its native indicator must be destroyed explicitly here; the handle is
+//      dropped first so no tray-menu activation can fire after this point.
+//   5. destroy native menus                          — shutdown_menus. The native menubars were
+//      already freed with their windows at step 3, so this frees only the Odin menu records — no
+//      native call, correct by construction.
+//   6. revoke temporary filesystem authorizations    — fs_auth_revoke_all, after the workers are
+//      joined (a task body may hold a temporary grant, so revoking earlier could race it — S5/X6).
+//   7. drain/reject queued events                    — drain_events. In this architecture there is
+//      nothing to drain: see its own note. Kept as the ordered step-7 seam so the invariant has a
+//      named home and the order stays complete.
+//   8. release platform resources / stop the loop     — destroy() frees the WebView; the loop has
+//      already returned here. emit stopped (best-effort — the loop can no longer pump it).
 @(private)
 shutdown_sequence :: proc(app: ^App) {
 	shutdown_tasks(app) // 2
@@ -255,8 +271,24 @@ shutdown_tray :: proc(app: ^App) { tray_registry_free(app) }
 @(private)
 shutdown_menus :: proc(app: ^App) { menu_registry_free(app) }
 
+// Step 7 of the shutdown order (prompt §30 "drain/reject queued events; pending frontend promises
+// get structured shutdown errors"). This is a DELIBERATE no-op, and honestly so: Sleipnir's design
+// leaves nothing to drain or reject at this point.
+//   - There is no native-side event queue. emit is a direct, guarded eval (events.odin); once the
+//     state leaves Running every emit / emit_to_window / emit_to_all_windows returns false without
+//     touching the WebView, so no event is buffered waiting to be flushed.
+//   - There is no native-side registry of pending frontend promises. An invoke is answered
+//     SYNCHRONOUSLY inside the on_invoke bridge callback (bridge.odin) — dispatch runs and
+//     webview.respond settles the JS promise before the callback returns — so the runtime never
+//     holds an unresolved request to reject. A frontend command that races into .Stopping is
+//     refused with a structured RUNTIME_SHUTTING_DOWN by the dispatch guard (commands.odin), which
+//     IS the "structured shutdown error" for that request; it never becomes a dangling promise.
+//   - The frontend's own outstanding promises are torn down with the WebView at step 8.
+// Building a queue-and-reject mechanism here would be infrastructure for a shape the runtime does
+// not have (AGENTS.md: no infrastructure for hypothetical features). If a future async native
+// primitive ever holds requests across the loop, THIS is the single place its rejection hooks in.
 @(private)
-drain_events :: proc(app: ^App) {} // hardening (16): drain queued events / reject pending promises
+drain_events :: proc(app: ^App) {}
 
 // Build the exit-event payload from the recorded reason and code.
 @(private)

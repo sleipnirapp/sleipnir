@@ -201,6 +201,18 @@ dispatch :: proc(app: ^App, request: Request, window_id: string = "") -> Respons
 		return Response{id = request.id, type = "response", ok = true, payload = result}
 	}
 
+	// A frontend command arriving after shutdown has begun must not run against an application
+	// that is being torn down (prompt §30/§34 "frontend command during stopping"). The reserved
+	// capabilities and task-control commands handled above already carry their own shutdown-aware
+	// semantics (window/tray/menu ops and task.start → RUNTIME_SHUTTING_DOWN; application.exit →
+	// idempotent already-stopping), so this guards the one remaining surface: APPLICATION-registered
+	// command handlers. Once state is >= .Stopping they get a structured RUNTIME_SHUTTING_DOWN rather
+	// than executing against half-freed state. `>= .Stopping` is the same ordinal shutting-down check
+	// the registration/start sites use.
+	if sync.atomic_load(&app.state) >= .Stopping {
+		return error_response(request.id, request.command, runtime_error(.RUNTIME_SHUTTING_DOWN, "the runtime is shutting down"))
+	}
+
 	entry, found := app.commands[request.command]
 	if !found {
 		return error_response(
