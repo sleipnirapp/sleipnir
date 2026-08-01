@@ -4,12 +4,21 @@ package generated
 // Produced by `sleipnir generate` / `sleipnir build` from sleipnir.json.
 
 Capabilities :: struct {
-	dialog_open:     bool,
-	dialog_save:     bool,
-	clipboard_read:  bool,
-	clipboard_write: bool,
-	fs_read:         []string,
-	fs_write:        []string,
+	dialog_open:      bool,
+	dialog_save:      bool,
+	clipboard_read:   bool,
+	clipboard_write:  bool,
+	fs_read:          []string,
+	fs_write:         []string,
+	window_read:      bool,
+	window_manage:    bool,
+	window_create:    bool,
+	application_read: bool,
+	application_exit: bool,
+	menu_read:        bool,
+	menu_manage:      bool,
+	tray_read:        bool,
+	tray_manage:      bool,
 }
 
 CAPABILITY_CONFIG := Capabilities{
@@ -19,4 +28,13 @@ CAPABILITY_CONFIG := Capabilities{
 	clipboard_write = false,
 	fs_read = []string{},
 	fs_write = []string{},
+	window_read = false,
+	window_manage = false,
+	window_create = false,
+	application_read = false,
+	application_exit = false,
+	menu_read = false,
+	menu_manage = false,
+	tray_read = false,
+	tray_manage = false,
 }

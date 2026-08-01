@@ -26,6 +26,10 @@ ASSET_MODE_EMBEDDED :: "embedded"
 // otherwise platform-neutral CLI; other build hosts are planned, not yet wired.
 when ODIN_OS == .Linux {
 	WEBKIT_PKG :: "webkit2gtk-4.1"
+	// The system-tray backend (0.4.0 ticket 11) is part of the runtime, so every Sleipnir binary
+	// links it — it is not a transitive dependency of WebKit. Always added to the link line,
+	// alongside WebKit and the app's declared linkLibraries, mirroring the Makefile's TRAY_PKG.
+	TRAY_PKG :: "ayatana-appindicator3-0.1"
 }
 
 // run_build performs the build and returns a process exit code (0 success, 1 on
@@ -225,7 +229,7 @@ executable_name :: proc(product_name: string, allocator := context.allocator) ->
 link_flags_for :: proc(libraries: []string, allocator := context.allocator) -> (string, bool) {
 	when ODIN_OS == .Linux {
 		modules := make([dynamic]string, context.temp_allocator)
-		append(&modules, "pkg-config", "--libs", WEBKIT_PKG)
+		append(&modules, "pkg-config", "--libs", WEBKIT_PKG, TRAY_PKG)
 		for lib in libraries {
 			append(&modules, lib)
 		}

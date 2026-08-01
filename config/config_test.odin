@@ -256,6 +256,114 @@ unknown_capability_group_is_rejected :: proc(t: ^testing.T) {
 	testing.expect_value(t, e.path, "capabilities.network")
 }
 
+// The window & application permission groups load into their bool grants (0.4.0 ticket 08, §8/§19).
+@(test)
+window_and_application_capabilities_load :: proc(t: ^testing.T) {
+	src := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": {
+    "window": { "read": true, "create": true },
+    "application": { "exit": true }
+  }
+}`
+	c, e := load_bytes(transmute([]u8)string(src), "/project", "test.json")
+	defer config_destroy(&c)
+	testing.expect_value(t, e.kind, Error_Kind.None)
+	testing.expect_value(t, c.capabilities.window_read, true)
+	testing.expect_value(t, c.capabilities.window_manage, false)
+	testing.expect_value(t, c.capabilities.window_create, true)
+	testing.expect_value(t, c.capabilities.application_read, false)
+	testing.expect_value(t, c.capabilities.application_exit, true)
+}
+
+// An unknown field under the window group fails validation — permissions are a closed set, not a
+// generic policy language (prompt §8 "unknown permission fields fail validation").
+@(test)
+unknown_window_permission_is_rejected :: proc(t: ^testing.T) {
+	bad := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": { "window": { "read": true, "resize": true } }
+}`
+	c, e := load_bytes(transmute([]u8)string(bad), "/project", "test.json")
+	defer config_destroy(&c)
+	testing.expect_value(t, e.kind, Error_Kind.Unknown_Field)
+	testing.expect_value(t, e.path, "capabilities.window.resize")
+}
+
+// Likewise for the application group.
+@(test)
+unknown_application_permission_is_rejected :: proc(t: ^testing.T) {
+	bad := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": { "application": { "restart": true } }
+}`
+	c, e := load_bytes(transmute([]u8)string(bad), "/project", "test.json")
+	defer config_destroy(&c)
+	testing.expect_value(t, e.kind, Error_Kind.Unknown_Field)
+	testing.expect_value(t, e.path, "capabilities.application.restart")
+}
+
+// The menu permission group loads into its bool grants (0.4.0 ticket 10, §14).
+@(test)
+menu_capabilities_load :: proc(t: ^testing.T) {
+	src := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": { "menu": { "manage": true } }
+}`
+	c, e := load_bytes(transmute([]u8)string(src), "/project", "test.json")
+	defer config_destroy(&c)
+	testing.expect_value(t, e.kind, Error_Kind.None)
+	testing.expect_value(t, c.capabilities.menu_read, false)
+	testing.expect_value(t, c.capabilities.menu_manage, true)
+}
+
+// An unknown field under the menu group fails validation (prompt §14).
+@(test)
+unknown_menu_permission_is_rejected :: proc(t: ^testing.T) {
+	bad := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": { "menu": { "manage": true, "rebuild": true } }
+}`
+	c, e := load_bytes(transmute([]u8)string(bad), "/project", "test.json")
+	defer config_destroy(&c)
+	testing.expect_value(t, e.kind, Error_Kind.Unknown_Field)
+	testing.expect_value(t, e.path, "capabilities.menu.rebuild")
+}
+
+// The tray permission group loads into its bool grants (0.4.0 ticket 11, §17).
+@(test)
+tray_capabilities_load :: proc(t: ^testing.T) {
+	src := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": { "tray": { "read": true, "manage": true } }
+}`
+	c, e := load_bytes(transmute([]u8)string(src), "/project", "test.json")
+	defer config_destroy(&c)
+	testing.expect_value(t, e.kind, Error_Kind.None)
+	testing.expect_value(t, c.capabilities.tray_read, true)
+	testing.expect_value(t, c.capabilities.tray_manage, true)
+}
+
+// An unknown field under the tray group fails validation (prompt §17).
+@(test)
+unknown_tray_permission_is_rejected :: proc(t: ^testing.T) {
+	bad := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": { "tray": { "manage": true, "blink": true } }
+}`
+	c, e := load_bytes(transmute([]u8)string(bad), "/project", "test.json")
+	defer config_destroy(&c)
+	testing.expect_value(t, e.kind, Error_Kind.Unknown_Field)
+	testing.expect_value(t, e.path, "capabilities.tray.blink")
+}
+
 @(test)
 unknown_dialog_field_is_rejected :: proc(t: ^testing.T) {
 	bad := `{

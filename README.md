@@ -36,7 +36,8 @@ Focused docs live under [`docs/`](docs/): [native-capabilities](docs/native-capa
 [filesystem](docs/filesystem.md), [tasks](docs/tasks.md),
 [application-state](docs/application-state.md),
 [application-contract](docs/application-contract.md),
-[platform-support](docs/platform-support.md). The full change list and breaking
+[platform-support](docs/platform-support.md),
+[migration 0.3.0→0.4.0](docs/migration-0.3.0-to-0.4.0.md). The full change list and breaking
 changes are in [`CHANGELOG.md`](CHANGELOG.md). The `examples/notes` app is the
 end-to-end validation vehicle (JSON + Markdown import through the public APIs).
 

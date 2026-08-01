@@ -1,0 +1,86 @@
+:root {
+  --bg: #f6f7f9;
+  --fg: #1a1d21;
+  --muted: #6b7280;
+  --card: #ffffff;
+  --border: #e3e6ea;
+  --accent: #2563eb;
+  --danger: #dc2626;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16181d;
+    --fg: #e6e8eb;
+    --muted: #9aa1ab;
+    --card: #1e2127;
+    --border: #2c313a;
+    --accent: #3b82f6;
+    --danger: #ef4444;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font: 14px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+#app { max-width: 720px; margin: 0 auto; padding: 20px 18px 32px; }
+
+header h1 { font-size: 20px; margin: 0 0 2px; }
+header .sub { margin: 0 0 18px; color: var(--muted); }
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0 0 8px; }
+
+.row { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; }
+.row .k { color: var(--muted); }
+.row .v { font-variant-numeric: tabular-nums; text-align: right; word-break: break-word; }
+
+.bar { height: 8px; background: var(--border); border-radius: 5px; overflow: hidden; margin-top: 8px; }
+.bar-fill { height: 100%; width: 0%; background: var(--accent); transition: width 0.2s ease; }
+
+.controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+
+button {
+  font: inherit;
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--fg);
+  cursor: pointer;
+}
+button:hover { border-color: var(--accent); }
+button.danger:hover { border-color: var(--danger); color: var(--danger); }
+
+.log-card { margin-top: 4px; }
+.log {
+  margin: 0;
+  max-height: 220px;
+  overflow: auto;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+
+@media (max-width: 520px) {
+  .grid { grid-template-columns: 1fr; }
+}

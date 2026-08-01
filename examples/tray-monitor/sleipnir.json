@@ -1,0 +1,25 @@
+{
+  "productName": "Sleipnir Tray Monitor",
+  "identifier": "dev.sleipnir.tray-monitor",
+  "version": "0.4.0-alpha",
+  "build": {
+    "beforeDevCommand": "npm --prefix frontend run dev",
+    "beforeBuildCommand": "npm --prefix frontend run build",
+    "devUrl": "http://localhost:5173",
+    "frontendDist": "./frontend/dist",
+    "odinEntry": ".",
+    "outputDir": "./build",
+    "linkLibraries": []
+  },
+  "capabilities": {
+    "window": { "read": true, "manage": true },
+    "application": { "read": true, "exit": true },
+    "tray": { "read": true, "manage": true }
+  },
+  "window": {
+    "title": "Sleipnir Tray Monitor",
+    "width": 560,
+    "height": 520,
+    "resizable": true
+  }
+}

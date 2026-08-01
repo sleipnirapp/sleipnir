@@ -124,56 +124,218 @@ do_inspect :: proc(app: ^App, meta: App_Meta) -> int {
 		fmt.eprintfln("[sleipnir:inspect] %s", err.message)
 		return 1
 	}
-	print_inspect(full, &r)
+	// Defensive validation over the shared metadata (prompt §26 "detect invalid combinations /
+	// duplicate IDs"). create() already rejects an impossible lifetime/startup combo and a malformed
+	// static tray before the app ever reaches here, so these are the same guarantees restated at the
+	// inspection boundary rather than a second config model: a duplicate declared-window id is
+	// impossible today (only the static main window is declared) but is checked so a future static
+	// multi-window config can never render a misleading report.
+	if verr := validate_lifetime_startup(app.config); verr != .None {
+		fmt.eprintfln("[sleipnir:inspect] invalid lifetime/startup configuration: %v", verr)
+		return 1
+	}
+	if dup, found := first_duplicate_window_id(full.windows); found {
+		fmt.eprintfln("[sleipnir:inspect] duplicate window id: %s", dup)
+		return 1
+	}
+
+	// The static facts inspect shows on top of the shared contract: the live lifecycle status (the
+	// app is in Created here — inspect never starts the loop), and the tray's visibility + static
+	// menu size. Both read the same immutable App_Config build_spec walked, so this is a projection
+	// for rendering, not a separate inspection model (§26).
+	facts := Inspect_Facts {
+		status              = application_status_string(application_status(app)),
+		enabled_permissions = enabled_permission_names(app.capability_config, context.allocator),
+		tray_menu_items     = -1,
+	}
+	if t, ok := app.config.tray.?; ok {
+		facts.tray_visible = t.visible
+		facts.tray_menu_items = len(t.menu.items)
+	}
+
+	report := render_inspect(full, &r, facts, context.allocator)
+	fmt.print(report)
 	return 0
 }
 
-// print_inspect renders the §17 human report from the live registry contract.
-@(private)
-print_inspect :: proc(spec: contract.Spec, r: ^contract.Resolved) {
-	fmt.printfln("Application: %s", spec.app_name)
-	fmt.printfln("Version: %s", spec.app_version)
-	fmt.printfln("Runtime: %s", spec.runtime_version)
-	fmt.printfln("Protocol: %d", spec.protocol_version)
-	fmt.printfln("Platform: %s", PLATFORM)
-	fmt.println()
-	fmt.printfln("Application commands: %d", len(spec.commands))
-	fmt.printfln("Runtime capabilities: %d", len(spec.capabilities))
-	fmt.printfln("Events: %d", len(spec.events))
-	fmt.printfln("Tasks: %d", len(spec.tasks))
-	fmt.println()
+// The static facts inspect renders alongside the shared contract.Spec. Kept as a small render input
+// (not a parallel walk of the registries): status is the live lifecycle state, tray_visible/
+// tray_menu_items describe the declared static tray, and enabled_permissions are the granted
+// permission names in sorted order.
+Inspect_Facts :: struct {
+	status:              string,
+	tray_visible:        bool,
+	tray_menu_items:     int, // top-level items in the static tray menu; < 0 when no tray is declared
+	enabled_permissions: []string,
+}
 
-	fmt.println("Enabled capabilities:")
-	enabled := slice.clone(spec.grants, context.allocator)
-	slice.sort_by(enabled, proc(a, b: contract.Grant) -> bool {return a.name < b.name})
-	for g in enabled {
-		if g.enabled {
-			fmt.printfln("  %s", g.name)
+// render_inspect builds the §26 human report from the shared metadata (`spec` + resolved `r`) plus
+// the static `facts`. It is a pure string function so the exact layout is unit-testable without
+// launching an app.
+@(private)
+render_inspect :: proc(
+	spec: contract.Spec,
+	r: ^contract.Resolved,
+	facts: Inspect_Facts,
+	allocator := context.allocator,
+) -> string {
+	b := strings.builder_make(allocator)
+
+	fmt.sbprintfln(&b, "Application: %s", spec.app_name)
+	fmt.sbprintfln(&b, "Version: %s", spec.app_version)
+	fmt.sbprintfln(&b, "Runtime: %s", spec.runtime_version)
+	fmt.sbprintfln(&b, "Protocol: %d", spec.protocol_version)
+	fmt.sbprintfln(&b, "Platform: %s", PLATFORM)
+
+	// Lifecycle: the live status plus the declared lifetime policy + startup mode (prompt §26).
+	fmt.sbprintln(&b)
+	fmt.sbprintln(&b, "Lifecycle:")
+	fmt.sbprintfln(&b, "  status      %s", facts.status)
+	fmt.sbprintfln(&b, "  lifetime    %s", spec.lifetime)
+	fmt.sbprintfln(&b, "  startup     %s", spec.startup)
+
+	// Windows: the statically-declared windows (the main window today; a windowless startup declares
+	// none). Windows minted later through sleipnir:window:create are dynamic and never appear here.
+	fmt.sbprintln(&b)
+	fmt.sbprintln(&b, "Windows:")
+	if len(spec.windows) == 0 {
+		fmt.sbprintln(&b, "  (none)")
+	} else {
+		windows := slice.clone(spec.windows, context.temp_allocator)
+		slice.sort_by(windows, proc(a, b: contract.Window_Decl) -> bool {return a.id < b.id})
+		for w in windows {
+			fmt.sbprintfln(&b, "  %s", w.id)
+			fmt.sbprintfln(&b, "    initial                  %s", bool_word(w.initial))
+			fmt.sbprintfln(&b, "    close behavior           %s", w.close_behavior)
+			fmt.sbprintfln(&b, "    participates in lifetime %s", bool_word(w.participates_in_lifetime))
+			fmt.sbprintfln(&b, "    route                    %s", w.route)
 		}
 	}
-	fmt.println()
 
-	fmt.println("Native TypeScript APIs:")
-	names := make([dynamic]string, context.allocator)
+	// Tray: the static tray declaration (id/enabled) plus its live visibility flag. Absent = none.
+	fmt.sbprintln(&b)
+	fmt.sbprintln(&b, "Tray:")
+	if spec.tray.enabled {
+		fmt.sbprintfln(&b, "  id       %s", spec.tray.id)
+		fmt.sbprintfln(&b, "  enabled  %s", bool_word(true))
+		fmt.sbprintfln(&b, "  visible  %s", bool_word(facts.tray_visible))
+	} else {
+		fmt.sbprintln(&b, "  (none)")
+	}
+
+	// Menus: the statically-declared menus. There is no static application menu in this release — the
+	// frontend sets application/window menus through menu.manage (shown under the APIs below) — so the
+	// only static menu is the tray's.
+	fmt.sbprintln(&b)
+	fmt.sbprintln(&b, "Menus:")
+	fmt.sbprintln(&b, "  application  none")
+	fmt.sbprintfln(&b, "  tray         %s", menu_size_word(facts.tray_menu_items))
+
+	// Enabled capabilities: the permission names the build actually granted (deny-by-default).
+	fmt.sbprintln(&b)
+	fmt.sbprintln(&b, "Enabled capabilities:")
+	if len(facts.enabled_permissions) == 0 {
+		fmt.sbprintln(&b, "  (none)")
+	} else {
+		for p in facts.enabled_permissions {
+			fmt.sbprintfln(&b, "  %s", p)
+		}
+	}
+
+	// Native TypeScript APIs: every registered sleipnir:* capability, by its dotted SDK name.
+	fmt.sbprintln(&b)
+	fmt.sbprintln(&b, "Native TypeScript APIs:")
+	names := make([dynamic]string, 0, len(r.capabilities), context.temp_allocator)
 	for c in r.capabilities {
-		append(&names, strings.concatenate({"sleipnir.", c.dotted}, context.allocator))
+		append(&names, strings.concatenate({"sleipnir.", c.dotted}, context.temp_allocator))
 	}
 	slice.sort(names[:])
 	for n in names {
-		fmt.printfln("  %s", n)
+		fmt.sbprintfln(&b, "  %s", n)
 	}
-	fmt.println()
 
-	fmt.println("Filesystem scopes:")
-	for s in spec.fs_scopes {
-		fmt.printfln("  %-5s %s", s.mode, s.root)
+	// Filesystem scopes: only when the app declared any (a scope-free app omits the section, matching
+	// the §26 example shape).
+	if len(spec.fs_scopes) > 0 {
+		fmt.sbprintln(&b)
+		fmt.sbprintln(&b, "Filesystem scopes:")
+		for s in spec.fs_scopes {
+			fmt.sbprintfln(&b, "  %-5s %s", s.mode, s.root)
+		}
 	}
-	fmt.println()
 
-	fmt.println("Platform support:")
-	fmt.printfln("  linux   %s", spec.platforms.linux)
-	fmt.printfln("  macos   %s", spec.platforms.macos)
-	fmt.printfln("  windows %s", spec.platforms.windows)
+	fmt.sbprintln(&b)
+	fmt.sbprintln(&b, "Platform support:")
+	fmt.sbprintfln(&b, "  linux   %s", spec.platforms.linux)
+	fmt.sbprintfln(&b, "  macos   %s", spec.platforms.macos)
+	fmt.sbprintfln(&b, "  windows %s", spec.platforms.windows)
+
+	return strings.to_string(b)
+}
+
+@(private)
+bool_word :: proc(v: bool) -> string {
+	return v ? "true" : "false"
+}
+
+// menu_size_word renders a menu's item count: "none" for an absent (< 0) or empty menu, otherwise
+// "N item"/"N items".
+@(private)
+menu_size_word :: proc(n: int) -> string {
+	if n <= 0 {
+		return "none"
+	}
+	if n == 1 {
+		return "1 item"
+	}
+	return fmt.aprintf("%d items", n, allocator = context.temp_allocator)
+}
+
+// first_duplicate_window_id returns the first window id that appears more than once in the declared
+// windows, or ok=false when every id is unique. Used by inspect to refuse rendering a report whose
+// windows would collide (prompt §26 "detect duplicate IDs").
+@(private)
+first_duplicate_window_id :: proc(windows: []contract.Window_Decl) -> (dup: string, ok: bool) {
+	seen := make(map[string]bool, context.temp_allocator)
+	for w in windows {
+		if seen[w.id] {
+			return w.id, true
+		}
+		seen[w.id] = true
+	}
+	return "", false
+}
+
+// enabled_permission_names lists the dotted permission names the config actually granted, sorted for
+// a deterministic report. It mirrors the wire grant names used in the contract JSON (config_grants)
+// and extends them with the 0.4.0 window/application/menu/tray grants, so `inspect` shows the whole
+// deny-by-default picture in one place. Reading the Capability_Config directly (not a registry walk)
+// keeps this a projection of the same config, not a separate inspection model (§26).
+@(private)
+enabled_permission_names :: proc(cfg: Capability_Config, allocator := context.allocator) -> []string {
+	out := make([dynamic]string, 0, 15, allocator)
+	add :: proc(out: ^[dynamic]string, on: bool, name: string) {
+		if on {
+			append(out, name)
+		}
+	}
+	add(&out, cfg.dialog_open, "dialog.open")
+	add(&out, cfg.dialog_save, "dialog.save")
+	add(&out, cfg.clipboard_read, "clipboard.readText")
+	add(&out, cfg.clipboard_write, "clipboard.writeText")
+	add(&out, len(cfg.fs_read) > 0, "filesystem.read")
+	add(&out, len(cfg.fs_write) > 0, "filesystem.write")
+	add(&out, cfg.window_read, "window.read")
+	add(&out, cfg.window_manage, "window.manage")
+	add(&out, cfg.window_create, "window.create")
+	add(&out, cfg.application_read, "application.read")
+	add(&out, cfg.application_exit, "application.exit")
+	add(&out, cfg.menu_read, "menu.read")
+	add(&out, cfg.menu_manage, "menu.manage")
+	add(&out, cfg.tray_read, "tray.read")
+	add(&out, cfg.tray_manage, "tray.manage")
+	slice.sort(out[:])
+	return out[:]
 }
 
 // --- spec construction --------------------------------------------------------
@@ -259,7 +421,51 @@ build_spec :: proc(app: ^App, meta: App_Meta, scope: Spec_Scope) -> contract.Spe
 	spec.permissions = capability_permissions(app)
 	spec.grants = config_grants(app.capability_config)
 	spec.fs_scopes = config_fs_scopes(app.capability_config)
+
+	// Declarative application posture (0.4.0 ticket 12, prompt §24). Static, derived from the
+	// immutable App_Config, so it lands only in the whole-app JSON — the TS slices carry no static
+	// declaration. lifetime/startup are the kebab wire spellings; the declared windows and tray are
+	// the static side of those subsystems (dynamic windows/tray state are never in the contract).
+	if scope == .All {
+		spec.lifetime = lifetime_string(app.config.lifetime)
+		spec.startup = startup_mode_string(app.config.startup)
+		spec.windows = declared_windows(app)
+		spec.default_window = len(spec.windows) > 0 ? MAIN_WINDOW_ID : ""
+		spec.tray = tray_decl(app.config.tray)
+	}
 	return spec
+}
+
+// declared_windows returns the statically-declared windows — the ones the runtime creates at
+// startup from config. Today that is the single main window (0.4.0 ticket 05's main_window_config);
+// windows created later through the sleipnir:window:create capability are dynamic and never part of
+// the static contract. A windowless startup declares no initial window, so it contributes none.
+@(private)
+declared_windows :: proc(app: ^App) -> []contract.Window_Decl {
+	if app.config.startup == .Windowless {
+		return {}
+	}
+	wc := main_window_config(app.config)
+	out := make([]contract.Window_Decl, 1, context.allocator)
+	out[0] = contract.Window_Decl {
+		id                       = wc.id,
+		initial                  = wc.visible,
+		close_behavior           = close_behavior_string(wc.close_behavior),
+		participates_in_lifetime = wc.participates_in_lifetime,
+		route                    = wc.route,
+	}
+	return out
+}
+
+// tray_decl projects the optional static App_Config tray into the neutral contract declaration:
+// enabled + id only. The tray control capabilities appear under `capabilities` regardless; this
+// records just the static declaration, never the runtime tray state.
+@(private)
+tray_decl :: proc(tray: Maybe(Tray_Config)) -> contract.Tray_Decl {
+	if t, ok := tray.?; ok {
+		return contract.Tray_Decl{enabled = true, id = t.id}
+	}
+	return contract.Tray_Decl{enabled = false, id = ""}
 }
 
 @(private)

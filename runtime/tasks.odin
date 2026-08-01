@@ -233,7 +233,9 @@ handle_task_command :: proc(app: ^App, request: Request) -> Response {
 
 @(private)
 task_start :: proc(app: ^App, request: Request) -> Response {
-	if sync.atomic_load(&app.state) >= .Closing {
+	// No new task may start once shutdown has begun (prompt §1/§30). `>= .Stopping` is an
+	// ordinal check on the lifecycle enum: Stopping, Stopped and Destroyed all refuse.
+	if sync.atomic_load(&app.state) >= .Stopping {
 		return error_response(request.id, request.command, runtime_error(.RUNTIME_SHUTTING_DOWN, "the runtime is shutting down"))
 	}
 

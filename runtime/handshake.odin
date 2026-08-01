@@ -94,6 +94,9 @@ register_builtins :: proc(app: ^App) {
 	app.internal_registration = true
 	defer app.internal_registration = false
 	command(app, RUNTIME_INFO_COMMAND, runtime_info_command)
+	// The reserved window-identity command backing sleipnir.window.current() (0.4.0 ticket 07,
+	// prompt §7/§10). Registered here so its reserved name is claimed before any app command.
+	command(app, WINDOW_CURRENT_COMMAND, current_window_command)
 
 	// Seed the reserved task lifecycle events into the event registry so worker
 	// emits pass the enforced-emit check and the events appear in the generated
@@ -103,4 +106,38 @@ register_builtins :: proc(app: ^App) {
 	register_event(app, TASK_EVENT_COMPLETED, Task_Completed_Event)
 	register_event(app, TASK_EVENT_FAILED, Task_Failed_Event)
 	register_event(app, TASK_EVENT_CANCELLED, Task_Info)
+
+	// Seed the reserved application lifecycle events (starting/ready/stopping/stopped)
+	// into the registry the same way, so run()'s emits pass the enforced-emit check and
+	// they appear in the generated runtime contract (0.4.0 ticket 03, prompt §1).
+	register_lifecycle_events(app)
+
+	// Seed the reserved window lifecycle events (created/ready/shown/hidden/focused/
+	// close-requested/closed/destroyed) so the window operations' emits pass the
+	// enforced-emit check and the events appear in the generated contract (0.4.0 ticket 06,
+	// prompt §11).
+	register_window_events(app)
+
+	// Seed the reserved menu activation event (sleipnir:menu:activated) so a menu action's emit
+	// passes the enforced-emit check and it appears in the generated contract (0.4.0 ticket 10,
+	// prompt §13/§14).
+	register_menu_events(app)
+
+	// Register the permission-gated window & application control capabilities (create/get/list/
+	// show/hide/focus/close/destroy, get-info/exit) so the TS sleipnir.window / sleipnir.application
+	// namespaces have their reserved commands, each denied by default until the build grants it
+	// (0.4.0 ticket 08, prompt §7/§8/§19/§32).
+	register_window_application_capabilities(app)
+
+	// Register the permission-gated menu control capabilities (set-application / set-window /
+	// set-item-enabled / set-item-checked / set-item-label) so the TS sleipnir.menu namespace has
+	// its reserved commands, each denied by default until the build grants menu.manage (0.4.0
+	// ticket 10, prompt §13/§14/§32).
+	register_menu_capabilities(app)
+
+	// Register the permission-gated tray control capabilities (get / set-tooltip / set-icon /
+	// set-visible / set-menu / destroy) so the TS sleipnir.tray namespace has its reserved commands,
+	// each denied by default until the build grants tray.read / tray.manage (0.4.0 ticket 11,
+	// prompt §17/§32).
+	register_tray_capabilities(app)
 }

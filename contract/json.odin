@@ -61,6 +61,27 @@ Fs_Scope :: struct {
 	mode: string, // "read" | "write"
 }
 
+// A statically-declared window (0.4.0 ticket 12, prompt §24). The runtime derives these from the
+// application's config (the main window today), so they are the "static" side of the window model —
+// windows created later through the `sleipnir:window:create` capability are the "dynamic" side and
+// never appear here. All fields are handle-free wire values; `close_behavior` is the kebab wire
+// spelling ("destroy" | "hide").
+Window_Decl :: struct {
+	id:                       string,
+	initial:                  bool,   // created and shown as the startup window
+	close_behavior:           string, // "destroy" | "hide"
+	participates_in_lifetime: bool,
+	route:                    string,
+}
+
+// The application's statically-declared system tray (0.4.0 ticket 12, prompt §24). `enabled` is
+// false (and `id` empty) when the app declares no tray; the tray control capabilities still appear
+// under `capabilities`, so this only records the static declaration, never the runtime tray state.
+Tray_Decl :: struct {
+	enabled: bool,
+	id:      string,
+}
+
 // The complete generate-time description of an application and its native surface.
 Spec :: struct {
 	app_name:         string,
@@ -69,6 +90,16 @@ Spec :: struct {
 	runtime_version:  string,
 	sdk_compatibility: string,
 	protocol_version: int,
+	// Declarative application posture (0.4.0 ticket 12, prompt §24). lifetime/startup are the kebab
+	// wire spellings of the declared policy ("" for a pre-0.4 spec, which omits them from the
+	// application object); windows are the statically-declared windows (the main window today);
+	// default_window names the primary window; tray is the static tray declaration. All are derived
+	// from the immutable App_Config at generate time — static, so deterministic and handle-free.
+	lifetime:         string,
+	startup:          string,
+	windows:          []Window_Decl,
+	default_window:   string,
+	tray:             Tray_Decl,
 	commands:         []Command_Spec,
 	capabilities:     []Capability_Spec,
 	events:           []Event_Spec,
@@ -219,11 +250,30 @@ emit_json :: proc(spec: Spec, r: ^Resolved, allocator := context.allocator) -> s
 	w_json_str(&b, "identifier")
 	strings.write_string(&b, ": ")
 	w_json_str(&b, spec.app_identifier)
+	// Declared lifetime policy + startup mode (prompt §24). Omitted for a pre-0.4 spec (empty
+	// spelling) so the older application shape stays byte-stable; a 0.4 app always sets both.
+	if spec.lifetime != "" {
+		strings.write_string(&b, ", ")
+		w_json_str(&b, "lifetime")
+		strings.write_string(&b, ": ")
+		w_json_str(&b, spec.lifetime)
+		strings.write_string(&b, ", ")
+		w_json_str(&b, "startup")
+		strings.write_string(&b, ": ")
+		w_json_str(&b, spec.startup)
+	}
 	strings.write_string(&b, "},\n")
 
 	w_kv_str(&b, 1, "runtimeVersion", spec.runtime_version, true)
 	w_kv_int(&b, 1, "protocolVersion", spec.protocol_version, true)
 	w_kv_str(&b, 1, "sdkCompatibility", spec.sdk_compatibility, true)
+
+	// Static application posture (prompt §24): declared windows, the default window, and the static
+	// tray. These are the "static" resources — windows created later through sleipnir:window:create
+	// and the runtime tray state are dynamic and never appear here.
+	emit_windows(&b, spec)
+	w_kv_str(&b, 1, "defaultWindow", spec.default_window, true)
+	emit_tray(&b, spec)
 
 	emit_types(&b, r)
 	emit_enums(&b, r)
@@ -491,6 +541,64 @@ emit_fs_scopes :: proc(b: ^strings.Builder, spec: Spec) {
 	}
 	w_indent(b, 1)
 	strings.write_string(b, "],\n")
+}
+
+// emit_windows renders the statically-declared windows, keyed by id and id-sorted for a stable
+// ordering (prompt §24 "stable window ordering"). Field order is fixed. An app that declares no
+// window (windowless) emits an empty object.
+@(private)
+emit_windows :: proc(b: ^strings.Builder, spec: Spec) {
+	entries := make([]Window_Decl, len(spec.windows), context.temp_allocator)
+	copy(entries, spec.windows)
+	slice.sort_by(entries, proc(a, b: Window_Decl) -> bool {return a.id < b.id})
+	w_indent(b, 1)
+	w_key(b, "windows")
+	if len(entries) == 0 {
+		strings.write_string(b, "{},\n")
+		return
+	}
+	strings.write_string(b, "{\n")
+	for e, i in entries {
+		w_indent(b, 2)
+		w_json_str(b, e.id)
+		strings.write_string(b, ": {")
+		w_json_str(b, "initial")
+		strings.write_string(b, ": ")
+		strings.write_string(b, e.initial ? "true" : "false")
+		strings.write_string(b, ", ")
+		w_json_str(b, "closeBehavior")
+		strings.write_string(b, ": ")
+		w_json_str(b, e.close_behavior)
+		strings.write_string(b, ", ")
+		w_json_str(b, "participatesInLifetime")
+		strings.write_string(b, ": ")
+		strings.write_string(b, e.participates_in_lifetime ? "true" : "false")
+		strings.write_string(b, ", ")
+		w_json_str(b, "route")
+		strings.write_string(b, ": ")
+		w_json_str(b, e.route)
+		strings.write_string(b, "}")
+		strings.write_string(b, i < len(entries) - 1 ? ",\n" : "\n")
+	}
+	w_indent(b, 1)
+	strings.write_string(b, "},\n")
+}
+
+// emit_tray renders the static tray declaration. Always present (a single line) so the contract
+// records the app's tray posture even when it declares none (enabled=false, id="").
+@(private)
+emit_tray :: proc(b: ^strings.Builder, spec: Spec) {
+	w_indent(b, 1)
+	w_key(b, "tray")
+	strings.write_string(b, "{")
+	w_json_str(b, "enabled")
+	strings.write_string(b, ": ")
+	strings.write_string(b, spec.tray.enabled ? "true" : "false")
+	strings.write_string(b, ", ")
+	w_json_str(b, "id")
+	strings.write_string(b, ": ")
+	w_json_str(b, spec.tray.id)
+	strings.write_string(b, "},\n")
 }
 
 @(private)

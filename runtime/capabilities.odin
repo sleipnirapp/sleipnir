@@ -61,6 +61,31 @@ Capability_Config :: struct {
 	// containment against the concrete scopes is the filesystem capability's job.
 	fs_read:         []string,
 	fs_write:        []string,
+	// Window & application control grants (0.4.0 ticket 08, prompt §8/§19/§32). The smallest
+	// permission model that still draws meaningful boundaries: reading window/application metadata,
+	// managing existing windows (show/hide/focus/close/destroy), creating windows, and asking the
+	// application to exit. Deny-by-default like every grant above — the zero value permits nothing,
+	// so a frontend can neither create a window nor exit the app unless the build declared it.
+	// Static startup-window creation is governed by App_Config, NOT window_create (see §32): the
+	// runtime opens the main window itself, bypassing this gate; only the frontend-driven
+	// sleipnir:window:create command consults window_create.
+	window_read:      bool,
+	window_manage:    bool,
+	window_create:    bool,
+	application_read: bool,
+	application_exit: bool,
+	// Native menu control grants (0.4.0 ticket 10, prompt §14). menu_manage gates every menu
+	// mutation (set-application/window/item-*); menu_read is declared for the menu inspection a
+	// later ticket exposes (12/13). Deny-by-default like the rest.
+	menu_read:        bool,
+	menu_manage:      bool,
+	// System tray control grants (0.4.0 ticket 11, prompt §17). tray_read gates the tray inspector
+	// (get); tray_manage gates every tray mutation (set-tooltip/icon/visible/menu, destroy). The
+	// tray is created by the runtime from static app config (like the main window, §32), so there is
+	// no tray_create grant — the frontend inspects and mutates the existing tray, never mints one.
+	// Deny-by-default like the rest.
+	tray_read:        bool,
+	tray_manage:      bool,
 }
 
 // A capability handler's privileged per-invocation context. Distinct from the
@@ -223,6 +248,27 @@ permission_granted :: proc(cfg: Capability_Config, permission: string) -> bool {
 		// the app declares $USER_SELECTED for either mode. The handler refines this
 		// per requested access (a read grant needs $USER_SELECTED in fs_read, etc.).
 		return scopes_have_user_selected(cfg.fs_read) || scopes_have_user_selected(cfg.fs_write)
+	// Window & application control (0.4.0 ticket 08, prompt §8/§19). Each maps to one bool grant.
+	case "window.read":
+		return cfg.window_read
+	case "window.manage":
+		return cfg.window_manage
+	case "window.create":
+		return cfg.window_create
+	case "application.read":
+		return cfg.application_read
+	case "application.exit":
+		return cfg.application_exit
+	// Native menu control (0.4.0 ticket 10, prompt §14).
+	case "menu.read":
+		return cfg.menu_read
+	case "menu.manage":
+		return cfg.menu_manage
+	// System tray control (0.4.0 ticket 11, prompt §17).
+	case "tray.read":
+		return cfg.tray_read
+	case "tray.manage":
+		return cfg.tray_manage
 	}
 	return false
 }

@@ -1,0 +1,12 @@
+{
+  "productName": "Sleipnir Contract Reference",
+  "identifier": "dev.sleipnir.reference",
+  "version": "0.0.0",
+  "build": {
+    "devUrl": "http://localhost:5173",
+    "frontendDist": "./frontend/dist",
+    "odinEntry": ".",
+    "outputDir": "./build",
+    "linkLibraries": ["gtk+-3.0"]
+  }
+}

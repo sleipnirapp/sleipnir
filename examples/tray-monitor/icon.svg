@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Tray Monitor icon source. Regenerate the embedded PNG with:
+    rsvg-convert -w 128 -h 128 icon.svg -o frontend/public/icons/tray.png
+  A rounded blue badge with a white "monitor pulse" so it reads on both light
+  and dark panels. The tray consumes the PNG at frontend/public/icons/tray.png
+  (Vite copies public/ into dist/, the CLI packs dist/ into the embedded archive,
+  and App_Config.tray.icon references the asset key "/icons/tray.png").
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <rect x="8" y="8" width="112" height="112" rx="26" ry="26" fill="#2563eb"/>
+  <polyline points="24,72 48,72 60,44 76,92 88,64 104,64"
+            fill="none" stroke="#ffffff" stroke-width="9"
+            stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="104" cy="64" r="7" fill="#ffffff"/>
+</svg>
