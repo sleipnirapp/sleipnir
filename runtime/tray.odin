@@ -369,6 +369,13 @@ resolve_tray_icon :: proc(app: ^App, t: ^Tray, icon: Tray_Icon) -> (string, bool
 	case Tray_File_Icon:
 		return v.path, true
 	case Tray_Asset_Icon:
+		// The icon comes from the compiled-in asset archive. In an embedded build a window already
+		// decoded it (and registered the sleipnir:// scheme); in a DEV build the WebView loads from the
+		// Vite dev server so the archive was never touched — decode it now, without the scheme, so a dev
+		// tray still shows its icon (0.4.0 ticket 19). Idempotent and a no-op once the archive is
+		// decoded. A decode failure or an empty dev archive leaves app.assets without the icon, and the
+		// lookup below fails honestly (tray reports unavailable, no fake icon).
+		ensure_asset_archive(app)
 		data, _, found := resolve_asset(v.asset, &app.assets)
 		if !found {
 			return "", false

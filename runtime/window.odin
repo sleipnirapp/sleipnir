@@ -169,17 +169,48 @@ ensure_embedded_assets :: proc(app: ^App, view: webview.Instance) -> Error {
 	if app.assets_ready {
 		return .None
 	}
+	if e := ensure_asset_archive(app); e != .None {
+		return e
+	}
+	if !webview.register_asset_scheme(view, resolve_asset, &app.assets) {
+		fmt.eprintln("[sleipnir] failed to register the sleipnir:// asset scheme")
+		return .Asset_Scheme_Failed
+	}
+	app.assets_ready = true
+	return .None
+}
+
+// Parse the compiled-in `.slpassets` archive into app.assets WITHOUT touching the WebView or the
+// sleipnir:// scheme (0.4.0 ticket 19). ensure_embedded_assets uses this for the WebView path, but it
+// is also the ONLY way non-WebView assets become available in a DEV build: there the WebView loads the
+// frontend from the Vite dev server, so the scheme is never registered and app.assets would otherwise
+// stay empty — leaving a static tray's embedded-asset icon unable to resolve. Decoding the compiled-in
+// bytes here makes the tray icon available in dev exactly as it is in production, with no machine paths
+// and no change to the fast dev loop. Idempotent (guarded by assets_decoded, shared with the ready
+// flag). In a DEV build an EMPTY holder — a project that has never been built, so `sleipnir generate`
+// left `ARCHIVE := []u8{}` — is not an error: it yields no assets, and the caller degrades honestly
+// (the tray reports unavailable, never a fake). An embedded build keeps the strict contract: an
+// unparseable or empty archive is a genuine startup failure.
+@(private)
+ensure_asset_archive :: proc(app: ^App) -> Error {
+	if app.assets_decoded {
+		return .None
+	}
+	when ASSET_MODE == "dev" {
+		if len(generated.ARCHIVE) == 0 {
+			// No assets compiled into this dev build (no prior `sleipnir build`). Mark decoded so we do
+			// not retry, and leave app.assets empty — a purely honest "no assets available" state.
+			app.assets_decoded = true
+			return .None
+		}
+	}
 	arc, derr := archive.decode(generated.ARCHIVE, app.allocator)
 	if derr != .None {
 		fmt.eprintfln("[sleipnir] embedded asset archive is invalid: %v", derr)
 		return .Asset_Archive_Invalid
 	}
 	app.assets = arc
-	if !webview.register_asset_scheme(view, resolve_asset, &app.assets) {
-		fmt.eprintln("[sleipnir] failed to register the sleipnir:// asset scheme")
-		return .Asset_Scheme_Failed
-	}
-	app.assets_ready = true
+	app.assets_decoded = true
 	return .None
 }
 

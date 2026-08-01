@@ -107,8 +107,9 @@ App :: struct {
 	capability_config:     Capability_Config,           // configured grants (X1); zero value denies all
 	user_state:            rawptr,                       // application-owned state (F3); nil until set
 	view:                  webview.Instance,
-	assets:                archive.Archive, // parsed embedded assets (embedded mode only); resolver arg
-	assets_ready:          bool,            // embedded assets parsed + sleipnir:// scheme registered once (0.4.0 ticket 07); all windows share the default WebKit context, so the scheme is registered exactly once
+	assets:                archive.Archive, // parsed embedded assets; resolver arg + tray-icon source
+	assets_decoded:        bool,            // the compiled-in asset archive has been parsed into `assets` (0.4.0 ticket 19); set once by ensure_asset_archive, whether or not the sleipnir:// scheme is registered — so a DEV build (no scheme) can still resolve a tray icon from the compiled-in bytes
+	assets_ready:          bool,            // assets parsed AND the sleipnir:// scheme registered once (0.4.0 ticket 07); all windows share the default WebKit context, so the scheme is registered exactly once. Implies assets_decoded
 
 	allocator:             mem.Allocator,   // captured at create; frees every App-owned allocation
 	state:                 Application_Status, // the lifecycle state machine (lifecycle.odin); atomic; guards post-shutdown ops

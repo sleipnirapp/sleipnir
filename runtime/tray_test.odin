@@ -1,7 +1,9 @@
 package sleipnir
 
 import "base:runtime"
+import "core:os"
 import "core:testing"
+import "../archive"
 
 // System tray model, validation and application-owned tray state (tray.odin, ticket 11). The pure,
 // headless half of prompt §34 "Tray": a valid config, create, a duplicate tray, get, set
@@ -158,6 +160,55 @@ tray_set_icon_rejects_bad :: proc(t: ^testing.T) {
 	testing.expect_value(t, e.code, "INVALID_TRAY_ICON")
 	asset, _ := app.tray.icon.(Tray_Asset_Icon)
 	testing.expect_value(t, asset.asset, "/icons/tray.png") // unchanged
+}
+
+// A tray asset icon resolves from the decoded asset archive and is MATERIALISED to a real file whose
+// bytes match the archived asset (0.4.0 ticket 19). This is the resolution the dev-mode fix makes
+// possible: once ensure_asset_archive has decoded the compiled-in bytes into app.assets — which now
+// happens in dev builds too, not only when the sleipnir:// scheme is registered — resolve_tray_icon
+// finds the icon and writes it out for the SNI backend. A missing asset fails cleanly (ok=false), so a
+// dev build with no such asset degrades honestly rather than showing a fake icon. The on-screen pixels
+// stay HITL (Tray Monitor, ticket 14); this locks the resolve + materialise contract headlessly.
+@(test)
+tray_asset_icon_materialises_from_archive :: proc(t: ^testing.T) {
+	app := new_tray_test_app()
+	defer tray_registry_free(&app)
+
+	// Stand in for the compiled-in archive the dev fix decodes: a one-asset .slpassets blob holding
+	// the tray icon. Marking assets_decoded makes ensure_asset_archive a no-op, so the test does not
+	// depend on this build's own generated.ARCHIVE.
+	icon_bytes := []u8{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}
+	inputs := []archive.Pack_Input{{path = "/icons/tray.png", content_type = "image/png", data = icon_bytes}}
+	blob, _, eerr := archive.encode(inputs, context.temp_allocator)
+	testing.expect_value(t, eerr, archive.Encode_Error.None)
+	arc, derr := archive.decode(blob, app.allocator)
+	testing.expect_value(t, derr, archive.Decode_Error.None)
+	app.assets = arc
+	app.assets_decoded = true
+	defer archive.free_archive(&app.assets, app.allocator)
+
+	install_tray(&app, sample_tray()) // icon = Tray_Asset_Icon{"/icons/tray.png"}
+
+	path, ok := resolve_tray_icon(&app, app.tray, app.tray.icon)
+	testing.expect(t, ok)
+	testing.expect(t, path != "")
+	testing.expect(t, os.exists(path)) // materialised to a real file for the SNI backend
+	written, _ := os.read_entire_file(path, context.temp_allocator)
+	testing.expect_value(t, string(written), string(icon_bytes)) // exact archived bytes
+
+	// An asset that is not in the archive fails cleanly — honest degradation, no fake icon.
+	_, missing_ok := resolve_tray_icon(&app, app.tray, Tray_Asset_Icon{asset = "/icons/missing.png"})
+	testing.expect(t, !missing_ok)
+}
+
+// ensure_asset_archive is idempotent: once the archive is decoded it is a no-op and never re-decodes
+// (which would leak the first archive). The dev fix and the embedded path share this guard.
+@(test)
+ensure_asset_archive_is_idempotent :: proc(t: ^testing.T) {
+	app := new_tray_test_app()
+	app.assets_decoded = true // pretend a prior decode already ran
+	testing.expect_value(t, ensure_asset_archive(&app), Error.None)
+	testing.expect(t, app.assets_decoded)
 }
 
 // An op on an app with no tray is TRAY_NOT_FOUND.
