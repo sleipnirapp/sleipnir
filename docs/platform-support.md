@@ -11,45 +11,50 @@ macOS:   planned
 Windows: planned
 ```
 
+**Linux is the tested platform for the whole 0.4.0-alpha surface:** the application lifecycle and
+lifetime policy, the window registry and its lifecycle/events, the multi-window frontend runtime,
+native dialogs, clipboard and scoped filesystem, background tasks, native menus (in-window
+`GtkMenuBar`) and the system tray (StatusNotifierItem via `libayatana-appindicator3`). The system
+tray requires a StatusNotifierItem host; where none is present it degrades honestly to
+`TRAY_UNAVAILABLE` and shows no fake tray (see [system-tray.md](system-tray.md)). The on-screen
+render of windows, menus and the tray is validated by the `examples/tray-monitor` reference app on a
+real display.
+
 Requirements (prompt §27): Linux native-capability implementations must run; Linux dialogs, clipboard,
 and filesystem scopes must be **runtime-tested**; dev mode and embedded production mode must work;
-the generated TS API must work in the Notes app; unsupported platforms must **not** silently succeed
-(`CAPABILITY_UNAVAILABLE` — see [error-model.md](error-model.md)); no unverified claims. The platform
-seam stays macOS/Windows-ready but unimplemented — a **spec statement**, not build work this release.
-`platforms` availability appears per-capability in the contract and in `inspect` output (see
+the generated TS API must work in the reference apps; unsupported platforms must **not** silently
+succeed (`CAPABILITY_UNAVAILABLE` — see [error-model.md](error-model.md)); no unverified claims. The
+platform seam stays macOS/Windows-ready but unimplemented — a **spec statement**, not build work this
+release. `platforms` availability appears per-capability in the contract and in `inspect` output (see
 [application-contract.md](application-contract.md)).
 
 ## Versioning (X4)
 
 ### Single source + propagation
 
-`RUNTIME_VERSION` (`runtime/handshake.odin:24`) stays the **single authoritative source**. No
-generated/derived version machinery (the mirror surface is tiny and Odin/npm live in different
-toolchains). Bump `"0.1.0"` → **`"0.3.0-alpha"`**; symbol-following consumers auto-track. **Hand-carry
-the mirrors** (this is the release checklist in [CHANGELOG-0.3.0-alpha.md](CHANGELOG-0.3.0-alpha.md)):
+`RUNTIME_VERSION` (`runtime/handshake.odin:24`) is the **single authoritative source**, currently
+**`"0.4.0-alpha"`**. There is no generated/derived version machinery (the mirror surface is tiny and
+Odin/npm live in different toolchains); symbol-following consumers auto-track, and the few string
+mirrors are hand-carried on each bump:
 
-- 2 golden-JSON test strings: `runtime/handshake_test.odin:32`, `tests/handshake_test.odin:34` (tests
-  fail otherwise — the intended catch).
-- SDK `package.json` version: `frontend/packages/{api→runtime}/package.json:3` (coordinate with the
-  X2 rename) + its `package-lock.json` mirror.
+- 2 golden-JSON handshake test strings: `runtime/handshake_test.odin`, `tests/handshake_test.odin`
+  (these fail otherwise — the intended catch).
+- SDK `package.json` version (`frontend/packages/runtime/package.json`) + its `package-lock.json`
+  mirror.
+- Example/reference-app `sleipnir.json` versions (`examples/notes`, `examples/tray-monitor`) — these
+  are *application* versions that happen to track the framework in-repo.
+- Regenerated, never hand-edited: the generated contract JSON (`sleipnir generate <app>` embeds
+  `runtimeVersion` from `RUNTIME_VERSION` and the app version from its `sleipnir.json`). The
+  `runtime-slice` and `generate --check` drift guards fail if a committed artifact is stale.
 
-**`PROTOCOL_VERSION` stays `1`** (`runtime/protocol.odin:23`) — no breaking wire change in scope
-(base64 bytes fit the existing envelope, `operation` is an additive optional key). Prompt §26: don't
-bump protocol merely because the framework version changes.
+**`PROTOCOL_VERSION` stays `1`** (`runtime/protocol.odin`) and the contract `schemaVersion` stays `1`
+— every 0.4.0-alpha change is **additive** (new application lifetime/startup keys, the static
+window/tray entries, new capability/event/error entries), so a 0.3.0 consumer that ignores unknown
+keys still reads the contract. Don't bump the protocol or schema merely because the framework version
+changes.
 
-**Left untouched** (documented choices, not oversights): example-app `sleipnir.json` versions (hello +
-Notes) are *application* versions, independent of the framework; `config/config_test.odin` `0.1.0` is
-fixture data; `frontend/**/package.json` `0.0.0` scaffolds are private, never published.
-
-### Roadmap gap — honest jump `0.1.0 → 0.3.0-alpha`
-
-No fabricated `0.2.0-alpha` release. **Create `CHANGELOG.md`** (none exists) stating: the prior tree
-was `0.1.0`; the developer-runtime milestone the ROADMAP labels `0.2.0-alpha` landed under `0.1.0` and
-was never separately tagged; this release is `0.3.0-alpha`. **Correct the ROADMAP's two "completed"
-lines** (~94–96, ~1069) to say that work shipped under `0.1.0`. A history `git tag` can corroborate.
-
-CLI carries **no** version literal today — nothing to change; a `--version` surface is optional, not
-required.
+**Left untouched** (documented choices, not oversights): `config/config_test.odin` `0.1.0` is fixture
+data; `frontend/**/package.json` `0.0.0` scaffolds are private, never published.
 
 ## CLI build-gap fix (X3)
 

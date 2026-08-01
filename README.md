@@ -6,14 +6,29 @@ Sleipnir lets you build a native desktop application backend in [Odin](https://o
 while using any Vite-compatible frontend framework. It is inspired by Tauri and Wails,
 but intentionally small and explicit.
 
-## 0.3.0-alpha — Safe Application Runtime
+## 0.4.0-alpha — Resident Application Model
 
-Sleipnir now exposes native OS capabilities implemented in Odin through a typed,
-framework-agnostic TypeScript API, gated by explicit permissions and described by a
-deterministic, generated contract:
+Sleipnir separates the lifetime of the **application** from the lifetime of any individual
+**window**. The application is the root runtime object with an explicit lifecycle
+(`create → configure → run → shutdown → destroy`) and a configurable lifetime policy, so an
+app can outlive its windows — the resident pattern behind a system tray. On Linux it adds
+native menus and a system tray, all controlled from a typed, framework-agnostic TypeScript
+API behind explicit permissions.
 
 ```ts
-import { dialog, fs, clipboard, tasks } from "@sleipnir/runtime";
+import { application, window, tray } from "@sleipnir/runtime";
+
+await window.show({ id: "main" });      // show the resident window from a tray-menu action
+await tray.setTooltip({ tooltip: "Working…" });
+await application.exit({ code: 0 });    // begin a safe, deterministic shutdown
+```
+
+This builds on the 0.3.0-alpha safe-capability runtime — native OS capabilities implemented
+in Odin, gated by one centralized `authorize()` choke point (**raw `invoke` cannot bypass
+permissions**), and described by a deterministic, generated contract:
+
+```ts
+import { dialog, fs } from "@sleipnir/runtime";
 
 const picked = await dialog.openFile({ title: "Import", filters: [{ name: "Notes", extensions: ["json"] }] });
 if (!picked.cancelled) {
@@ -23,41 +38,42 @@ if (!picked.cancelled) {
 }
 ```
 
-- Native capabilities pass through one centralized `authorize()` gate; **raw
-  `invoke` cannot bypass permissions**, and undeclared capabilities return
-  structured errors (deny-by-default).
-- Applications declare grants in `sleipnir.json`; `sleipnir generate` emits the
-  contract + TypeScript wrappers, and `sleipnir inspect` prints the native surface.
-- Background tasks run off the UI thread with progress and cooperative cancellation;
-  application events are typed.
+- Application, window, menu and tray control are **permission-gated capabilities** through
+  that same gate; menu and tray actions are typed events, never arbitrary native calls.
+- Applications declare grants in `sleipnir.json`; `sleipnir generate` emits the contract +
+  TypeScript wrappers, and `sleipnir inspect` prints the native surface.
+- An existing single-window 0.3.0-alpha application **runs unchanged** (see migration).
 
-Focused docs live under [`docs/`](docs/): [native-capabilities](docs/native-capabilities.md),
-[typescript-api](docs/typescript-api.md), [capabilities](docs/capabilities.md),
-[filesystem](docs/filesystem.md), [tasks](docs/tasks.md),
+Focused docs live under [`docs/`](docs/):
+[application-lifecycle](docs/application-lifecycle.md),
+[windows](docs/windows.md), [multiple-windows](docs/multiple-windows.md),
+[menus](docs/menus.md), [system-tray](docs/system-tray.md), [shutdown](docs/shutdown.md),
+[native-capabilities](docs/native-capabilities.md), [typescript-api](docs/typescript-api.md),
+[capabilities](docs/capabilities.md), [filesystem](docs/filesystem.md), [tasks](docs/tasks.md),
 [application-state](docs/application-state.md),
 [application-contract](docs/application-contract.md),
+[threading-and-lifecycle](docs/threading-and-lifecycle.md),
 [platform-support](docs/platform-support.md),
 [migration 0.3.0→0.4.0](docs/migration-0.3.0-to-0.4.0.md). The full change list and breaking
-changes are in [`CHANGELOG.md`](CHANGELOG.md). The `examples/notes` app is the
-end-to-end validation vehicle (JSON + Markdown import through the public APIs).
+changes are in [`CHANGELOG.md`](CHANGELOG.md). The `examples/notes` app is the 0.3.0
+end-to-end validation vehicle; `examples/tray-monitor` is the 0.4.0 resident-model reference
+app (hidden startup, system tray, hide-on-close, background task, safe shutdown).
 
-## Status: runnable POC (Linux)
+## Status: Linux (tested)
 
-The proof of concept is **implemented and runs on Linux / WebKitGTK**. From Odin it:
+Sleipnir is **implemented and tested on Linux / WebKitGTK**. The full runtime is in place:
+the application lifecycle and lifetime policy, the synchronized window registry with native
+menus and a system tray, the JS↔Odin bridge, the JSON RPC protocol and typed event channel,
+scoped capabilities behind one `authorize()` gate, background tasks, the deterministic
+contract + TypeScript generation, the embedded-asset scheme, and the asset generator. A
+production build runs from a **standalone binary with no Node.js**. The original bridge/RPC
+proof of concept is preserved in [`docs/SLEIPNIR_POC.md`](docs/SLEIPNIR_POC.md).
 
-1. opens a native WebKitGTK window;
-2. loads a Vite frontend in development (with HMR);
-3. calls a registered Odin command from JavaScript and returns a typed result;
-4. emits periodic Odin → JS events (`counter:tick`);
-5. serves the embedded `frontend/dist` from a **standalone binary with no Node.js**.
-
-The JS↔Odin bridge, the JSON RPC protocol, the event channel, the embedded-asset
-scheme, and the asset generator are all in place. See
-[`docs/SLEIPNIR_POC.md`](docs/SLEIPNIR_POC.md) for the full spec.
-
-**Platform scope:** the POC targets **Linux only**. macOS (WKWebView) and Windows
-(WebView2) are out of scope for now — but all WebKit/glib symbols stay behind the
-`platform/webview` seam, so those backends can be added without touching the runtime.
+**Platform scope:** **Linux is tested**; macOS (WKWebView) and Windows (WebView2) are
+**planned** — the platform seams stay portable but unimplemented, and no cross-platform
+support is claimed. All WebKit/glib symbols stay behind the `platform/webview` seam, so those
+backends can be added without touching the runtime. See
+[platform-support.md](docs/platform-support.md).
 
 ## System dependencies
 

@@ -1,6 +1,8 @@
 # Threading & lifecycle
 
-Related: [tasks.md](tasks.md), [application-state.md](application-state.md),
+Related: [application-lifecycle.md](application-lifecycle.md) (the state machine),
+[shutdown.md](shutdown.md) (the deterministic shutdown order), [tasks.md](tasks.md),
+[application-state.md](application-state.md),
 [filesystem.md](filesystem.md#user-selected-authorization) (auth revocation at shutdown),
 [error-model.md](error-model.md) (`RUNTIME_SHUTTING_DOWN`).
 
@@ -40,31 +42,26 @@ thread; bulk fs runs inside a task**.
 ## Shutdown — folded into `run()`/`destroy()`
 
 The runtime **auto-tears-down** as `run()` unwinds (the native loop returns). The app lifecycle stays
-`create → run → destroy` with **no new required step** — but the runtime now owns its task-thread
-teardown (a shift from today's caller-joins-everything contract).
+`create → run → destroy` with **no new required step** — the runtime owns its task-thread teardown.
+The full lifecycle state machine (`Created → Starting → Running → Stopping → Stopped → Destroyed`)
+and the exact deterministic shutdown order live in their own docs:
 
-```text
-run() returns ─▶ state = .Closing        # new capability ops + task starts → RUNTIME_SHUTTING_DOWN
-             ─▶ cancel + join runtime-owned task threads      (tasks.md / S2)
-             ─▶ revoke all temporary auths                    (filesystem.md / S5)
-             ─▶ drain / ignore late events safely
-             ─▶ state = .Closed
-destroy() ─▶ release native handles + free   (idempotent, unchanged)
-```
+- **[application-lifecycle.md](application-lifecycle.md)** — the states, transitions, exit reasons
+  and lifetime policy.
+- **[shutdown.md](shutdown.md)** — the authoritative eight-step shutdown order and its guarantees.
 
-- **Lifecycle state** gains **`.Closing`** between `.Running` and `.Closed`. The new-op rejection
-  extends `emit`'s existing not-`.Running` guard.
-- **Pending TS promises** for in-flight ops receive a structured `RUNTIME_SHUTTING_DOWN` error.
-- **Repeated shutdown is safe** (idempotent).
-- **App state outlives workers**: the runtime joins task threads *before* `run()` returns, so the
-  caller safely frees state at `destroy` time (the F3 guarantee).
+The threading-relevant facts that motivate that order:
+
+- Once `begin_shutdown` claims `Running → Stopping`, every new-work site (`emit`, task start, window /
+  menu / tray ops, and application command `dispatch`) refuses with a structured
+  `RUNTIME_SHUTTING_DOWN` (or, for `emit`, a silent drop) — this is the same not-`.Running` guard the
+  event channel already used, generalized across the ordinal `>= .Stopping` check.
+- **App state outlives workers**: the runtime cancels and JOINS task threads *first* in the shutdown
+  order, before any state is freed, so the caller safely frees state at `destroy` time (the F3
+  guarantee). No UI/WebView work runs on a worker; a worker that finishes mid-shutdown only emits, and
+  that emit is dropped.
+- **Repeated shutdown is safe** — the first accepted reason wins and is frozen; every teardown hook is
+  idempotent, so the sequence releases each resource exactly once.
 
 *(Rejected: an explicit `shutdown()` step — a mandatory new phase every app must remember; forgetting
 it would leak runtime threads and skip revocation.)*
-
-## Implementation notes
-
-- `app.odin`: add `.Closing`; `run()` gains the teardown sequence; update the ownership-contract
-  comment (`app.odin:21-38`) — the runtime now joins its task threads.
-- The **ownership-contract change (runtime joins task threads)** is a documented behavior change from
-  `0.1.0` — recorded in [CHANGELOG-0.3.0-alpha.md](CHANGELOG-0.3.0-alpha.md).
