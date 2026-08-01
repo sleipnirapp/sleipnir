@@ -21,7 +21,7 @@ package sleipnir
 // The runtime version, single source of truth. Bump on a release; unlike
 // PROTOCOL_VERSION (which gates wire compatibility) this is informational — the
 // frontend surfaces it, it does not switch behaviour on it.
-RUNTIME_VERSION :: "0.3.0-alpha"
+RUNTIME_VERSION :: "0.4.0-alpha"
 
 // The reserved name of the built-in handshake command. Under the reserved
 // `sleipnir:` namespace (colon convention, ticket F1) so an application command

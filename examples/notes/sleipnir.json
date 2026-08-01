@@ -1,7 +1,7 @@
 {
   "productName": "Sleipnir Notes",
   "identifier": "dev.sleipnir.notes",
-  "version": "0.3.0-alpha",
+  "version": "0.4.0-alpha",
   "build": {
     "beforeDevCommand": "npm --prefix frontend run dev",
     "beforeBuildCommand": "npm --prefix frontend run build",

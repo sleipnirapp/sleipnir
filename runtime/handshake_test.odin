@@ -31,6 +31,6 @@ dispatching_the_handshake_returns_the_runtime_info :: proc(t: ^testing.T) {
 	testing.expect_value(
 		t,
 		response.payload,
-		`{"protocolVersion":1,"runtimeVersion":"0.3.0-alpha","mode":"embedded","platform":"linux"}`,
+		`{"protocolVersion":1,"runtimeVersion":"0.4.0-alpha","mode":"embedded","platform":"linux"}`,
 	)
 }

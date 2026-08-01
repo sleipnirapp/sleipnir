@@ -153,9 +153,9 @@ NS_CAPS := []Capability_Spec {
 sample_spec :: proc() -> Spec {
 	return Spec {
 		app_name = "Sample",
-		app_version = "0.3.0-alpha",
+		app_version = "0.4.0-alpha",
 		app_identifier = "com.example.sample",
-		runtime_version = "0.3.0-alpha",
+		runtime_version = "0.4.0-alpha",
 		sdk_compatibility = "@sleipnir/runtime",
 		protocol_version = 1,
 		lifetime = "exit-on-last-window-close",
