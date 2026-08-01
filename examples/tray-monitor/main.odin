@@ -81,6 +81,10 @@ main :: proc() {
 			identifier = "dev.sleipnir.tray-monitor",
 			lifetime = .Explicit_Exit,
 			startup = .Hidden,
+			// The resident affordance (ticket 18): closing the main window HIDES it (keeps it
+			// registered and its frontend — the tray-menu event receiver — alive) instead of
+			// destroying it. Under Explicit_Exit the app then lives in the tray until Quit.
+			main_window_close_behavior = .Hide,
 			tray = sleipnir.Tray_Config {
 				id = "tray-monitor",
 				icon = sleipnir.Tray_Asset_Icon{asset = "/icons/tray.png"},
