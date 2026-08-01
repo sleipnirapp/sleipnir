@@ -32,6 +32,9 @@ platform/webview/native/libwebview.a
 .DS_Store
 *.swp
 
+# Local planning / design scratch (per-effort notes, never part of the source tree)
+.scratch/
+
 # `sleipnir generate`/`inspect` compile a throwaway headless binary into <project>/generated
 **/generated/.sleipnir-generate
 # The hello demo's generated frontend slice is not committed (Notes is the vehicle)
@@ -41,3 +44,14 @@ platform/webview/native/libwebview.a
 examples/notes/generated/
 # Per-app CLI build output
 examples/notes/build/
+# The maintainer contract-reference app's generated dir (deny-all grants + empty asset
+# holder), regenerated on every `make runtime-slice`; only its source is checked in.
+tools/contract_reference/generated/
+
+# Tray Monitor example (0.4.0 ticket 14): same treatment as the Notes example — the
+# self-contained frontend's node_modules + dist, and the per-app CLI build / generated
+# asset dirs, are regenerated, not checked in. Only the source is committed.
+examples/tray-monitor/frontend/node_modules/
+examples/tray-monitor/frontend/dist/
+examples/tray-monitor/build/
+examples/tray-monitor/generated/

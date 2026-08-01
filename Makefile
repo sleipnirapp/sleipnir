@@ -5,20 +5,29 @@
 # the long, distro-specific library list never gets hardcoded (see the ticket-01
 # research). Odin foreign-imports libwebview.a; these satisfy its references.
 WEBKIT_PKG  := webkit2gtk-4.1
-ODIN_LDFLAGS := -extra-linker-flags:"$(shell pkg-config --libs $(WEBKIT_PKG)) -lstdc++"
+
+# The system tray (0.4.0 ticket 11) is part of the runtime, so EVERY Sleipnir binary
+# links the StatusNotifierItem backend (libayatana-appindicator3, spike-09 choice).
+# Unlike gtk-3, it is NOT a transitive dependency of WebKit, so it must be named on
+# every link line that pulls in the runtime. pkg-config resolves the distro-specific
+# library list (it transitively pulls in gtk-3/gdk-3/glib/gio too). A clean target
+# needs libayatana-appindicator3-dev (Debian/Ubuntu).
+TRAY_PKG    := ayatana-appindicator3-0.1
+
+ODIN_LDFLAGS := -extra-linker-flags:"$(shell pkg-config --libs $(WEBKIT_PKG) $(TRAY_PKG)) -lstdc++"
 
 # The GTK capabilities (dialogs, clipboard) link the gtk-3.0 libraries alongside
 # the WebView, so their tests need gtk-3.0 in addition to WebKit. One combined
 # pkg-config line keeps the distro-specific list out of the source, matching
 # ODIN_LDFLAGS. gtk+-3.0 also pulls in gdk-3 (the clipboard's gdk_atom_intern).
 GTK_PKG      := gtk+-3.0
-GTK_LDFLAGS  := -extra-linker-flags:"$(shell pkg-config --libs $(WEBKIT_PKG) $(GTK_PKG)) -lstdc++"
+GTK_LDFLAGS  := -extra-linker-flags:"$(shell pkg-config --libs $(WEBKIT_PKG) $(GTK_PKG) $(TRAY_PKG)) -lstdc++"
 
 # The Notes example (Milestone 10) links both GTK capabilities (dialogs, clipboard)
 # and SQLite on top of the WebView, so its build adds gtk+-3.0 and sqlite3 to the
 # WebKit pkg-config line. Kept separate from the hello flags so only the app that
 # needs SQLite links it (AGENTS.md: smallest surface per binary).
-NOTES_LDFLAGS := -extra-linker-flags:"$(shell pkg-config --libs $(WEBKIT_PKG) $(GTK_PKG) sqlite3) -lstdc++"
+NOTES_LDFLAGS := -extra-linker-flags:"$(shell pkg-config --libs $(WEBKIT_PKG) $(GTK_PKG) $(TRAY_PKG) sqlite3) -lstdc++"
 
 # The runtime imports its embedded assets + capability grants through the `gen`
 # named collection (X3): `import "gen:generated"` resolves to <collection>/generated.
@@ -30,7 +39,7 @@ GEN       := -collection:gen=$(CURDIR)
 NOTES_GEN := -collection:gen=$(CURDIR)/examples/notes
 
 .PHONY: dev-frontend dev-app build-frontend generate libwebview build cli check test test-frontend \
-	notes notes-frontend notes-dev notes-dev-frontend clean
+	runtime-slice runtime-slice-check notes notes-frontend notes-dev notes-dev-frontend clean
 
 # --- Development (two terminals) ---
 
@@ -83,6 +92,20 @@ cli:                     ## Build the `sleipnir` CLI binary (config-driven build
 	# pkg-config, only when it shells out to `odin build` for the target app.
 	odin build cmd/sleipnir -out:sleipnir
 
+# --- Universal SDK slice (maintainer) ---
+#
+# Regenerate the committed universal TypeScript slice (packages/runtime/src/generated) from the
+# dedicated reference app in tools/contract_reference, which registers exactly the full built-in
+# `sleipnir:*` capability set. Kept out of `build`/`generate` because it rewrites the SDK, not an
+# app; run it (and commit the result) only when the runtime's built-in capability set changes.
+# See docs/application-contract.md.
+
+runtime-slice: cli libwebview ## Regenerate the committed universal SDK slice from the reference app
+	./sleipnir generate --runtime frontend/packages/runtime/src/generated tools/contract_reference
+
+runtime-slice-check: cli libwebview ## Drift guard: fail if the committed slice is stale (writes nothing)
+	./sleipnir generate --runtime frontend/packages/runtime/src/generated --check tools/contract_reference
+
 # --- Checks ---
 
 check: libwebview        ## Type-check every Odin package
@@ -102,6 +125,7 @@ check: libwebview        ## Type-check every Odin package
 	odin check examples/hello $(GEN)
 	odin check examples/notes/store -no-entry-point
 	odin check examples/notes $(GEN)
+	odin check tools/contract_reference $(GEN)
 	odin check cmd/sleipnir
 
 test: libwebview generate ## Run the Odin tests

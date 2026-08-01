@@ -11,7 +11,8 @@ import "../archive"
 // handler through its resolver `arg` (no hidden global state; AGENTS.md).
 
 // resolve_asset is the webview.Asset_Resolver the scheme handler calls once per
-// request. `arg` is the ^archive.Archive the runtime parsed at load_embedded time.
+// request. `arg` is the ^archive.Archive the runtime parsed when it prepared the
+// embedded assets (ensure_embedded_assets, window.odin).
 // It keeps the resolution rules on this side of the seam — the handler only sees
 // bytes + a content type, never the archive. `ok=false` is a genuine miss, which
 // the handler turns into a not-found error. The returned bytes slice into the

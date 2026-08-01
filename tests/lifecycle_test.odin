@@ -21,7 +21,7 @@ noop_command :: proc(ctx: ^sleipnir.Command_Context, req: struct {}) -> (struct 
 @(test)
 app_zero_value_is_created :: proc(t: ^testing.T) {
 	app: sleipnir.App
-	testing.expect_value(t, app.state, sleipnir.Lifecycle.Created)
+	testing.expect_value(t, app.state, sleipnir.Application_Status.Created)
 }
 
 // The registry is frozen once the app leaves Created: a register after run() has
@@ -63,8 +63,8 @@ Tick_Event :: struct {
 // closed nor destroyed touches the (nil) view.
 @(test)
 emit_is_dropped_when_not_running :: proc(t: ^testing.T) {
-	closed := sleipnir.App{state = .Closed}
-	testing.expect(t, !sleipnir.emit(&closed, "counter:tick", Tick_Event{count = 1}))
+	stopped := sleipnir.App{state = .Stopped}
+	testing.expect(t, !sleipnir.emit(&stopped, "counter:tick", Tick_Event{count = 1}))
 
 	destroyed := sleipnir.App{state = .Destroyed}
 	testing.expect(t, !sleipnir.emit(&destroyed, "counter:tick", Tick_Event{count = 1}))
@@ -80,7 +80,7 @@ emit_is_dropped_when_not_running :: proc(t: ^testing.T) {
 run_after_destroy_is_a_noop :: proc(t: ^testing.T) {
 	app := sleipnir.App{state = .Destroyed}
 	sleipnir.run(&app)
-	testing.expect_value(t, app.state, sleipnir.Lifecycle.Destroyed)
+	testing.expect_value(t, app.state, sleipnir.Application_Status.Destroyed)
 }
 
 // close() only terminates a running loop; on a non-running app it is a no-op and
@@ -89,5 +89,20 @@ run_after_destroy_is_a_noop :: proc(t: ^testing.T) {
 close_when_not_running_is_a_noop :: proc(t: ^testing.T) {
 	app := sleipnir.App{state = .Created}
 	sleipnir.close(&app)
-	testing.expect_value(t, app.state, sleipnir.Lifecycle.Created)
+	testing.expect_value(t, app.state, sleipnir.Application_Status.Created)
+}
+
+// No new work may be registered once shutdown has begun (prompt §1/§30): a command
+// registration while Stopping is refused, exactly like the post-Created guard, so a late
+// registration can never race the shutdown sequence.
+@(test)
+command_during_shutdown_is_refused :: proc(t: ^testing.T) {
+	app := sleipnir.App {
+		commands = make(map[string]sleipnir.Command_Entry),
+		state    = .Stopping,
+	}
+	defer delete(app.commands)
+
+	sleipnir.command(&app, "late", noop_command)
+	testing.expect_value(t, len(app.commands), 0)
 }

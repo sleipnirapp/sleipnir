@@ -3,6 +3,15 @@
 import { invoke } from "../invoke.ts";
 import type * as t from "./sleipnir-runtime-contract.ts";
 
+export const application = {
+  exit(request: t.Application_Exit_Request): Promise<t.Application_Exit_Result> {
+    return invoke("sleipnir:application:exit", request);
+  },
+  getInfo(): Promise<t.Application_Info_Response> {
+    return invoke("sleipnir:application:get-info");
+  },
+};
+
 export const clipboard = {
   readText(): Promise<t.Clipboard_Text> {
     return invoke("sleipnir:clipboard:read-text");
@@ -54,6 +63,72 @@ export const fs = {
   },
   writeText(request: t.Write_Text_Request): Promise<void> {
     return invoke("sleipnir:fs:write-text", request);
+  },
+};
+
+export const menu = {
+  setApplication(request: t.Menu_Set_Application_Request): Promise<void> {
+    return invoke("sleipnir:menu:set-application", request);
+  },
+  setItemChecked(request: t.Menu_Set_Item_Flag_Request): Promise<void> {
+    return invoke("sleipnir:menu:set-item-checked", request);
+  },
+  setItemEnabled(request: t.Menu_Set_Item_Flag_Request): Promise<void> {
+    return invoke("sleipnir:menu:set-item-enabled", request);
+  },
+  setItemLabel(request: t.Menu_Set_Item_Label_Request): Promise<void> {
+    return invoke("sleipnir:menu:set-item-label", request);
+  },
+  setWindow(request: t.Menu_Set_Window_Request): Promise<void> {
+    return invoke("sleipnir:menu:set-window", request);
+  },
+};
+
+export const tray = {
+  destroy(): Promise<void> {
+    return invoke("sleipnir:tray:destroy");
+  },
+  get(): Promise<t.Tray_Info> {
+    return invoke("sleipnir:tray:get");
+  },
+  setIcon(request: t.Tray_Set_Icon_Request): Promise<void> {
+    return invoke("sleipnir:tray:set-icon", request);
+  },
+  setMenu(request: t.Tray_Set_Menu_Request): Promise<void> {
+    return invoke("sleipnir:tray:set-menu", request);
+  },
+  setTooltip(request: t.Tray_Set_Tooltip_Request): Promise<void> {
+    return invoke("sleipnir:tray:set-tooltip", request);
+  },
+  setVisible(request: t.Tray_Set_Visible_Request): Promise<void> {
+    return invoke("sleipnir:tray:set-visible", request);
+  },
+};
+
+export const window = {
+  close(request: t.Window_Id_Request): Promise<void> {
+    return invoke("sleipnir:window:close", request);
+  },
+  create(request: t.Window_Create_Request): Promise<t.Window_Info> {
+    return invoke("sleipnir:window:create", request);
+  },
+  destroy(request: t.Window_Id_Request): Promise<void> {
+    return invoke("sleipnir:window:destroy", request);
+  },
+  focus(request: t.Window_Id_Request): Promise<void> {
+    return invoke("sleipnir:window:focus", request);
+  },
+  get(request: t.Window_Id_Request): Promise<t.Window_Info> {
+    return invoke("sleipnir:window:get", request);
+  },
+  hide(request: t.Window_Id_Request): Promise<void> {
+    return invoke("sleipnir:window:hide", request);
+  },
+  list(): Promise<t.Window_List_Response> {
+    return invoke("sleipnir:window:list");
+  },
+  show(request: t.Window_Id_Request): Promise<void> {
+    return invoke("sleipnir:window:show", request);
   },
 };
 

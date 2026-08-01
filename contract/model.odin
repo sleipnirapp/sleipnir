@@ -16,8 +16,14 @@ import "core:strings"
 // Bytes note in typescript.odin); json.Value -> unknown (reserved runtime events).
 //
 // Rejected, naming Parent.field: raw pointers, procedures, maps, bare []u8 (use
-// Bytes), arbitrary unions, recursive types (cycle-detected). The rejection message
-// is what `sleipnir generate` prints before exiting non-zero.
+// Bytes), arbitrary unions. The rejection message is what `sleipnir generate` prints
+// before exiting non-zero.
+//
+// Self-referential struct types ARE supported: a field that reaches back to a struct
+// still being registered (only legal in Odin through a slice or Maybe, never a bare
+// embed) resolves to that struct's name, yielding a recursive TS interface — e.g. a
+// menu item whose `children` are menu items. The walk stays finite because the outer
+// frame owns the one registration; the inner reference only needs the name.
 
 // Contract_Error carries a rejection message; "" means success. Distinct from the
 // runtime's Command_Error — contract failures are CLI-level, not wire codes.
@@ -102,15 +108,17 @@ resolve_payload :: proc(m: ^Model, ti: ^runtime.Type_Info) -> (name: string, has
 }
 
 // register_struct records a named struct's fields into the model (idempotent for a
-// name already fully built). Recursion is rejected: a field that refers back to a
-// struct currently being built is a recursive type.
+// name already fully built). A field that refers back to a struct currently being
+// built is a recursive reference: the outer frame is already registering that name,
+// so the reference resolves to it (return success) rather than walking it again —
+// this is what makes a self-referential type like Menu_Item_Request terminate.
 @(private)
 register_struct :: proc(m: ^Model, name: string, base: ^runtime.Type_Info, st: runtime.Type_Info_Struct) -> Contract_Error {
 	if _, done := m.types[name]; done {
 		return {}
 	}
 	if m.building[name] {
-		return Contract_Error{message = strings.concatenate({"recursive type is not supported: ", name}, m.allocator)}
+		return {}
 	}
 	m.building[name] = true
 

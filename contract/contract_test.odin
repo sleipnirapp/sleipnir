@@ -37,6 +37,24 @@ Bad_Bytes :: struct {
 	raw: []u8 `json:"raw"`,
 }
 
+// Reserved-namespace request/response fixtures (0.4.0 ticket 12): stand-ins for the runtime's
+// window/menu/tray/application capability payloads, used to prove the runtime TS slice emits those
+// namespaces from the registry.
+Sample_Window_Ref :: struct {
+	id: string `json:"id"`,
+}
+Sample_Window_Info :: struct {
+	id:    string `json:"id"`,
+	title: string `json:"title"`,
+}
+
+// A self-referential type — a tree node whose children are tree nodes — modelling the shape of the
+// menu payload (Menu_Item_Request.children). It must resolve to a recursive interface, not reject.
+Sample_Tree :: struct {
+	label:    string        `json:"label"`,
+	children: []Sample_Tree `json:"children"`,
+}
+
 @(test)
 walk_classifies_supported_types :: proc(t: ^testing.T) {
 	m := model_make(context.temp_allocator)
@@ -116,16 +134,35 @@ SAMPLE_PERMS := []string{"dialog.open"}
 SAMPLE_GRANTS := []Grant{{name = "dialog.open", enabled = true}}
 @(private = "file")
 SAMPLE_SCOPES := []Fs_Scope{{root = "$USER_SELECTED", mode = "read"}}
+@(private = "file")
+SAMPLE_WINDOWS := []Window_Decl {
+	{id = "main", initial = true, close_behavior = "destroy", participates_in_lifetime = true, route = "/index.html"},
+}
+// Reserved window/menu/tray/application capabilities, as the runtime registry serves them (0.4.0
+// ticket 12). Used to prove the generated runtime TS slice carries these namespaces.
+@(private = "file")
+NS_CAPS := []Capability_Spec {
+	{command = "sleipnir:window:create", permission = "window.create", req_info = type_info_of(Sample_Window_Ref), res_info = type_info_of(Sample_Window_Info), platforms = {"tested", "planned", "planned"}},
+	{command = "sleipnir:window:show", permission = "window.manage", req_info = type_info_of(Sample_Window_Ref), res_info = type_info_of(Empty), platforms = {"tested", "planned", "planned"}},
+	{command = "sleipnir:menu:set-application", permission = "menu.manage", req_info = type_info_of(Empty), res_info = type_info_of(Empty), platforms = {"tested", "planned", "planned"}},
+	{command = "sleipnir:tray:set-tooltip", permission = "tray.manage", req_info = type_info_of(Empty), res_info = type_info_of(Empty), platforms = {"tested", "planned", "planned"}},
+	{command = "sleipnir:application:exit", permission = "application.exit", req_info = type_info_of(Empty), res_info = type_info_of(Empty), platforms = {"tested", "planned", "planned"}},
+}
 
 @(private = "file")
 sample_spec :: proc() -> Spec {
 	return Spec {
 		app_name = "Sample",
-		app_version = "0.3.0-alpha",
+		app_version = "0.4.0-alpha",
 		app_identifier = "com.example.sample",
-		runtime_version = "0.3.0-alpha",
+		runtime_version = "0.4.0-alpha",
 		sdk_compatibility = "@sleipnir/runtime",
 		protocol_version = 1,
+		lifetime = "exit-on-last-window-close",
+		startup = "visible",
+		windows = SAMPLE_WINDOWS,
+		default_window = "main",
+		tray = {enabled = false, id = ""},
 		commands = SAMPLE_COMMANDS,
 		capabilities = SAMPLE_CAPS,
 		events = SAMPLE_EVENTS,
@@ -247,4 +284,102 @@ ts_runtime_api_emits_capability_groups :: proc(t: ^testing.T) {
 	cts := emit_runtime_contract_ts(spec, &r, context.temp_allocator)
 	testing.expect(t, strings.contains(cts, "export type SleipnirErrorCode ="))
 	testing.expect(t, strings.contains(cts, "| \"CAPABILITY_DENIED\""))
+}
+
+// --- 0.4.0 ticket 12: declarative metadata + reserved-namespace generation -----
+
+@(test)
+json_includes_declarative_metadata :: proc(t: ^testing.T) {
+	spec := sample_spec()
+	r, err := build(spec, context.temp_allocator)
+	defer resolved_destroy(&r)
+	testing.expect_value(t, err.message, "")
+
+	json := emit_json(spec, &r, context.temp_allocator)
+	// Lifetime + startup ride inside the application object (prompt §24).
+	testing.expect(t, strings.contains(json, "\"lifetime\": \"exit-on-last-window-close\""))
+	testing.expect(t, strings.contains(json, "\"startup\": \"visible\""))
+	// Declared windows, keyed by id, with the fixed field order.
+	testing.expect(t, strings.contains(json, "\"main\": {\"initial\": true, \"closeBehavior\": \"destroy\", \"participatesInLifetime\": true, \"route\": \"/index.html\"}"))
+	testing.expect(t, strings.contains(json, "\"defaultWindow\": \"main\""))
+	// Static tray declaration (disabled in this fixture).
+	testing.expect(t, strings.contains(json, "\"tray\": {\"enabled\": false, \"id\": \"\"}"))
+}
+
+@(test)
+json_tray_enabled_records_id :: proc(t: ^testing.T) {
+	spec := sample_spec()
+	spec.tray = {enabled = true, id = "main"}
+	r, _ := build(spec, context.temp_allocator)
+	defer resolved_destroy(&r)
+	json := emit_json(spec, &r, context.temp_allocator)
+	testing.expect(t, strings.contains(json, "\"tray\": {\"enabled\": true, \"id\": \"main\"}"))
+}
+
+// A pre-0.4 spec (no lifetime spelling) omits the lifetime/startup keys, keeping the older
+// application shape byte-stable; the structural windows/tray sections stay present-but-empty.
+@(test)
+json_omits_lifetime_for_pre_0_4_spec :: proc(t: ^testing.T) {
+	spec := sample_spec()
+	spec.lifetime = ""
+	spec.startup = ""
+	spec.windows = {}
+	spec.default_window = ""
+	r, _ := build(spec, context.temp_allocator)
+	defer resolved_destroy(&r)
+	json := emit_json(spec, &r, context.temp_allocator)
+	testing.expect(t, !strings.contains(json, "\"lifetime\":"))
+	testing.expect(t, !strings.contains(json, "\"startup\":"))
+	testing.expect(t, strings.contains(json, "\"windows\": {}"))
+	testing.expect(t, strings.contains(json, "\"defaultWindow\": \"\""))
+}
+
+@(test)
+recursive_type_resolves_to_self_reference :: proc(t: ^testing.T) {
+	spec := Spec {
+		commands = {{name = "tree:set", req_info = type_info_of(Sample_Tree), res_info = type_info_of(Empty)}},
+	}
+	r, err := build(spec, context.temp_allocator)
+	defer resolved_destroy(&r)
+	testing.expect_value(t, err.message, "")
+	// The field carries the self type; the walk terminated instead of erroring or looping.
+	def := r.model.types["Sample_Tree"]
+	testing.expect_value(t, def.fields[1].name, "children")
+	testing.expect_value(t, def.fields[1].type, "Sample_Tree[]")
+	// The generated TS is a valid recursive interface.
+	ts := emit_app_contract_ts(&r, context.temp_allocator)
+	testing.expect(t, strings.contains(ts, "export interface Sample_Tree {"))
+	testing.expect(t, strings.contains(ts, "children: Sample_Tree[];"))
+}
+
+@(test)
+ts_runtime_api_emits_reserved_namespaces :: proc(t: ^testing.T) {
+	// A spec carrying the window/menu/tray/application capabilities exactly as the runtime registry
+	// serves them: the generated universal slice must expose each as its own namespace object
+	// (prompt §25), with the wire name and typed payloads wired through.
+	spec := Spec {
+		runtime_version = "0.4.0-alpha",
+		capabilities    = NS_CAPS,
+		errors          = SAMPLE_ERRORS,
+	}
+	r, err := build(spec, context.temp_allocator)
+	defer resolved_destroy(&r)
+	testing.expect_value(t, err.message, "")
+
+	api := emit_runtime_api_ts(&r, context.temp_allocator)
+	testing.expect(t, strings.contains(api, "export const window = {"))
+	testing.expect(t, strings.contains(api, "export const menu = {"))
+	testing.expect(t, strings.contains(api, "export const tray = {"))
+	testing.expect(t, strings.contains(api, "export const application = {"))
+	// A window method wraps its wire command with its typed request/response.
+	testing.expect(t, strings.contains(api, "create(request: t.Sample_Window_Ref): Promise<t.Sample_Window_Info>"))
+	testing.expect(t, strings.contains(api, "return invoke(\"sleipnir:window:create\", request);"))
+	// An empty-request/empty-response capability becomes a no-arg method resolving to void.
+	testing.expect(t, strings.contains(api, "setTooltip(): Promise<void>"))
+	testing.expect(t, strings.contains(api, "return invoke(\"sleipnir:tray:set-tooltip\");"))
+
+	// The contract slice carries the window payload types + the error-code union.
+	cts := emit_runtime_contract_ts(spec, &r, context.temp_allocator)
+	testing.expect(t, strings.contains(cts, "export interface Sample_Window_Info {"))
+	testing.expect(t, strings.contains(cts, "export type SleipnirErrorCode ="))
 }

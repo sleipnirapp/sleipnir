@@ -13,15 +13,45 @@ policy language, not Tauri's full permission system.
 ```jsonc
 {
   "capabilities": {
-    "dialog":     { "open": true, "save": true },
-    "clipboard":  { "readText": true, "writeText": true },
+    "dialog":      { "open": true, "save": true },
+    "clipboard":   { "readText": true, "writeText": true },
     "filesystem": {
       "read":  ["$APP_DATA/**", "$APP_CONFIG/**", "$USER_SELECTED/**"],
       "write": ["$APP_DATA/**", "$APP_CONFIG/**"]
-    }
+    },
+    // Window & application control exposed to the frontend (0.4.0 ticket 08, prompt §8/§19).
+    "window":      { "read": true, "manage": true, "create": true },
+    "application": { "read": true, "exit": true },
+    // Native menu control exposed to the frontend (0.4.0 ticket 10, prompt §14).
+    "menu":        { "read": true, "manage": true },
+    // System tray control exposed to the frontend (0.4.0 ticket 11, prompt §17).
+    "tray":        { "read": true, "manage": true }
   }
 }
 ```
+
+The `window` / `application` groups gate the `sleipnir.window.*` / `sleipnir.application.*`
+TypeScript APIs. `window.read` covers `get`/`list`; `window.manage` covers
+`show`/`hide`/`focus`/`close`/`destroy`; `window.create` covers `create`. `application.read`
+covers `getInfo`; `application.exit` covers `exit`. The runtime opens the **static startup window**
+itself (governed by `App_Config`), so it needs **no** `window.create` grant — only
+**frontend-driven** `sleipnir.window.create()` consults `window.create` (prompt §32).
+
+The `menu` group gates the `sleipnir.menu.*` TypeScript API. `menu.manage` covers
+`setApplicationMenu`/`setWindowMenu`/`setItemEnabled`/`setItemChecked`/`setItemLabel` (every
+operation mutates menu state); `menu.read` is reserved for the menu-inspection surface a later
+ticket exposes. **Static** menus declared in Odin need no grant; only **frontend-driven** mutation
+consults `menu.manage`. On Linux a menu is an **in-window `GtkMenuBar`**: `setApplicationMenu`
+mounts it on the main window, `setWindowMenu` on the named window. A global/shell application menu
+bar is **out of scope** (GNOME removed it); the tray menu is a separate surface (ticket 11).
+
+The `tray` group gates the `sleipnir.tray.*` TypeScript API. `tray.read` covers `get`; `tray.manage`
+covers `setTooltip`/`setIcon`/`setVisible`/`setMenu`/`destroy`. The tray is created by the runtime
+from **static** `App_Config` (like the main window), so there is **no** `tray.create` grant — the
+frontend inspects and mutates the tray the application declared, never mints one. `setIcon` takes an
+**embedded asset key**, never a host path, so a page cannot bypass filesystem permissions (prompt
+§16). A tray action emits `sleipnir:menu:activated` with `source: "tray-menu"`. On a desktop with no
+StatusNotifier host the tray is `TRAY_UNAVAILABLE` and `get().available` is `false` — no fake tray.
 
 Added to the `Config` struct and to the **strict allowed-key sets** (the mechanism at
 `config/config.odin:196-206`, which already rejects unknown top-level/`build`/`window` fields).

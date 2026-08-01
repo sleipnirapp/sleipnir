@@ -27,7 +27,8 @@ usage:
                                           rebuild + restart it as Odin sources change
     sleipnir generate [project] [--check] regenerate the app's contract + TypeScript
                                           (--check: verify up-to-date, write nothing)
-    sleipnir inspect  [project]           print the app's capabilities and native APIs
+    sleipnir inspect  [project]           print the app's lifecycle, windows, tray, menus,
+                                          capabilities and native APIs
 
     project   path to a sleipnir.json file, or a directory containing one
               (default: ./sleipnir.json)

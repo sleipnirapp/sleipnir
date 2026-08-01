@@ -58,6 +58,28 @@ App_Config :: struct {
 	debug:      bool, // open the WebKit inspector (development aid)
 	dev_url:    string,
 	entry_path: string,
+	// Application lifetime policy and startup mode (0.4.0 ticket 04, prompt §2/§3). Both are
+	// value enums whose zero value is the 0.3.0-alpha-compatible default (exit-on-last-window
+	// -close, started visible), so an existing app that leaves them unset keeps its old
+	// behaviour. create copies the whole config, so they are immutable after startup; the
+	// vocabulary, validation and decision logic live in lifetime.odin.
+	lifetime:   Application_Lifetime,
+	startup:    Startup_Mode,
+	// Close behavior of the implicit main window (0.4.0 ticket 18, prompt §9/§21). The zero value
+	// .Destroy preserves 0.3.0-alpha behaviour: closing the main window destroys it (and, under the
+	// default Exit_On_Last_Window_Close policy, exits the app). An app opts into .Hide to make the
+	// main window hide-but-stay-registered on close — the resident pattern: a hidden main window
+	// keeps its frontend (and thus its tray/menu event receiver) alive and re-showable, and under
+	// Explicit_Exit the application lives on. Only meaningful alongside a policy that keeps the app
+	// running once the window hides (e.g. Explicit_Exit); the field only sets the main window's
+	// close_behavior — it is threaded into main_window_config (window_registry.odin).
+	main_window_close_behavior: Window_Close_Behavior,
+	// Optional static system tray (0.4.0 ticket 11, prompt §15/§16). When present, the runtime
+	// creates the tray at startup (the application declares it, like the main window — no frontend
+	// tray.create grant is needed, §32) and destroys it during shutdown. create() validates and
+	// deep-clones it into app-owned storage, so the caller keeps ownership of its own config. Absent
+	// (the zero value) means the app has no tray. See tray.odin.
+	tray:       Maybe(Tray_Config),
 	// Application identifier, e.g. "com.example.notes" (ticket S4). Used to derive
 	// the per-application $APP_DATA / $APP_CONFIG / $APP_CACHE filesystem roots under
 	// the platform XDG directories. Only required when the app declares an $APP_*
@@ -71,18 +93,11 @@ App_Config :: struct {
 	state:      rawptr,
 }
 
-// Lifecycle state, so runtime operations after shutdown fail cleanly instead of
-// touching a torn-down WebView. Read/written atomically because emit may observe
-// it from a background thread while the UI thread transitions the app. The zero
-// value is `.Created`, so an App value built directly (as the tests do) starts in
-// a sane state.
-Lifecycle :: enum {
-	Created   = 0, // create succeeded; not yet running
-	Running,       // inside run(): the event loop is live
-	Closing,       // shutdown in progress: new tasks/capabilities are refused (X6)
-	Closed,        // run() returned and task threads were joined
-	Destroyed,     // destroy() released native and Odin resources
-}
+// The application lifecycle state machine — its states (Application_Status), legal
+// transitions, exit-reason record and shutdown order — lives in lifecycle.odin (0.4.0
+// ticket 03). App.state below holds the current state, read/written atomically because emit
+// and a background exit request may observe or advance it while the UI thread transitions
+// the app.
 
 App :: struct {
 	config:                App_Config,
@@ -92,9 +107,14 @@ App :: struct {
 	capability_config:     Capability_Config,           // configured grants (X1); zero value denies all
 	user_state:            rawptr,                       // application-owned state (F3); nil until set
 	view:                  webview.Instance,
-	assets:                archive.Archive, // parsed embedded assets (embedded mode only); resolver arg
+	assets:                archive.Archive, // parsed embedded assets; resolver arg + tray-icon source
+	assets_decoded:        bool,            // the compiled-in asset archive has been parsed into `assets` (0.4.0 ticket 19); set once by ensure_asset_archive, whether or not the sleipnir:// scheme is registered — so a DEV build (no scheme) can still resolve a tray icon from the compiled-in bytes
+	assets_ready:          bool,            // assets parsed AND the sleipnir:// scheme registered once (0.4.0 ticket 07); all windows share the default WebKit context, so the scheme is registered exactly once. Implies assets_decoded
+
 	allocator:             mem.Allocator,   // captured at create; frees every App-owned allocation
-	state:                 Lifecycle,       // accessed atomically; guards post-shutdown operations
+	state:                 Application_Status, // the lifecycle state machine (lifecycle.odin); atomic; guards post-shutdown ops
+	exit_reason:           Application_Exit_Reason, // why shutdown began; frozen by the first accepted request; atomic
+	exit_code:             int,             // process exit code implied by exit_reason; atomic
 	internal_registration: bool,            // transient: true only while create registers reserved runtime names
 	// Background task runtime (S2). `tasks` is the frozen-after-Created registry of
 	// startable handlers; `task_records` holds live and terminal task state, guarded
@@ -103,6 +123,27 @@ App :: struct {
 	task_records:          map[string]^Task_Record,
 	task_mutex:            sync.Mutex,
 	next_task_id:          int,
+	// Window model & synchronized registry (0.4.0 ticket 05). The application-owned, mutex-guarded
+	// set of live windows — never a mutable global (prompt §5); two Apps never share one. The
+	// implicit main window is registered here at create (window.odin); ticket 06 adds create /
+	// close / show / hide of further windows. See window_registry.odin.
+	windows:               map[string]^Window,
+	window_mutex:          sync.Mutex,
+	// Native menus (0.4.0 ticket 10). The application-owned, mutex-guarded set of installed menus,
+	// keyed by the window whose in-window menubar hosts them ("main" for the application menu). Like
+	// the window registry it is never a global and two Apps never share it; the native GtkMenuBar
+	// handles it holds stay private. install_menu / set_menu_item own it; menu_registry_free frees
+	// it in the shutdown menu hook. See menu.odin.
+	menus:                 map[string]^Installed_Menu,
+	menu_mutex:            sync.Mutex,
+	// System tray (0.4.0 ticket 11). The application-owned tray — one per application, or nil when the
+	// app declared none. Unlike the window/menu registries it is a single optional value, not a map:
+	// there is one tray per app this release (prompt §15). Guarded by tray_mutex (a background thread
+	// may mutate it via g_main_context_invoke). Created from static App_Config at create(), the native
+	// indicator built at run() startup (tray_mount_native), destroyed in the shutdown tray hook. Never
+	// a global; two Apps never share one. See tray.odin.
+	tray:                  ^Tray,
+	tray_mutex:            sync.Mutex,
 	// Temporary user-selected filesystem authorizations (ticket S5). A synchronized,
 	// never-persisted store of grants minted by sleipnir:fs:authorize-path and
 	// consulted by the filesystem capability's containment check. Kept separate from
@@ -122,6 +163,24 @@ Error :: enum {
 	Asset_Load_Failed,
 	Invalid_State, // an operation was called from the wrong lifecycle state (e.g. run() after shutdown)
 	Not_Implemented,
+	// The implicit main window could not be entered into the registry at create() (0.4.0 ticket 05).
+	// A startup failure, not a wire code: cannot occur under create()'s invariants (empty registry,
+	// non-empty id, still Created), but the structured error is honoured defensively rather than
+	// ignored. The frontend-facing WINDOW_* wire codes live in the Error_Code enum (errors.odin).
+	Window_Registration_Failed,
+	// Application lifetime / startup config validation (0.4.0 ticket 04, prompt §3). Raised by
+	// create() at startup — before any resource is acquired — so an impossible configuration
+	// fails clearly instead of opening a window that ignores the config. These are startup
+	// errors, not wire codes: like the other registration/startup failures they never enter the
+	// Error_Code enum that crosses the RPC boundary (see errors.odin).
+	Invalid_Lifetime_Config, // e.g. windowless startup declared with exit-on-last-window-close
+	Startup_Mode_Unsupported, // the startup mode's window mechanic is not yet realisable in this build (05/06/07)
+	// The static App_Config tray was rejected at create() (0.4.0 ticket 11, prompt §15/§16): an empty
+	// id, an unsupported/absent icon, or a malformed tray menu. Like the lifetime/startup validation
+	// above this is a startup error, not a wire code — an impossible static tray fails create() rather
+	// than opening an app whose declared tray silently never appears. The frontend-facing TRAY_* wire
+	// codes live in the Error_Code enum (errors.odin).
+	Invalid_Tray_Config,
 }
 
 // Create an application and initialise the native WebView. Returns a structured
@@ -130,6 +189,11 @@ Error :: enum {
 // before a later step failed — is released before returning, so a failed create
 // leaks nothing.
 create :: proc(config: App_Config) -> (app: ^App, err: Error) {
+	// Validate the lifetime + startup policy first, before any allocation, so an impossible
+	// configuration fails clearly (prompt §3) and leaks nothing — nothing is owned yet.
+	if verr := validate_lifetime_startup(config); verr != .None {
+		return nil, verr
+	}
 	allocator := context.allocator
 	app = new(App, allocator)
 	app.allocator = allocator
@@ -139,6 +203,8 @@ create :: proc(config: App_Config) -> (app: ^App, err: Error) {
 	app.events = make(map[string]Event_Entry, allocator)
 	app.tasks = make(map[string]Task_Entry, allocator)
 	app.task_records = make(map[string]^Task_Record, allocator)
+	app.windows = make(map[string]^Window, allocator)
+	app.menus = make(map[string]^Installed_Menu, allocator)
 	app.fs_auth = make(map[string]Fs_Auth_Entry, allocator)
 	// The caller-owned state pointer is carried verbatim (F3): never copied or freed.
 	app.user_state = config.state
@@ -154,38 +220,79 @@ create :: proc(config: App_Config) -> (app: ^App, err: Error) {
 	// still needed so reserved commands/events appear in the contract.
 	when SLEIPNIR_MODE == "generate" {
 		register_builtins(app)
+		if e := install_static_tray(app, config); e != .None {
+			free_app_memory(app)
+			return nil, e
+		}
 		return app, .None
 	}
 
-	if e := create_window(app); e != .None {
-		// create_window may have opened the WebView before a later load step
-		// failed; release it here so the failure path is leak-free.
-		if app.view != nil {
-			webview.destroy(app.view)
+	// Windowless startup (0.4.0 ticket 17, prompt §3): start with NO initial window. Skip opening
+	// the main window and binding its bridge — app.view stays nil. run() brings GTK up and runs a
+	// bare event loop; a window may be created later via create_window (which joins that same loop
+	// and binds its own per-window bridge). The reserved commands and the static tray below are
+	// registered regardless, so a windowless app still has its runtime surface and its tray.
+	if app.config.startup != .Windowless {
+		if e := open_main_window(app); e != .None {
+			// open_main_window may have opened the WebView before a later load step
+			// failed; release it here so the failure path is leak-free.
+			if app.view != nil {
+				webview.destroy(app.view)
+			}
+			free_app_memory(app)
+			return nil, e
 		}
-		free_app_memory(app)
-		return nil, e
+		// Bind the JS↔Odin bridge before the event loop starts, so its glue is in
+		// place for the first page load (ticket 03 transport).
+		register_bridge(app)
 	}
-	// Bind the JS↔Odin bridge before the event loop starts, so its glue is in
-	// place for the first page load (ticket 03 transport).
-	register_bridge(app)
 	// Register the runtime's built-in reserved commands (the ticket-07 handshake)
 	// before the caller registers any of its own, so a reserved name is always
 	// claimed first (a colliding app registration is then refused). register_builtins
 	// itself enables the internal-registration flag so its reserved `sleipnir:` names
 	// pass command()'s namespace guard.
 	register_builtins(app)
+	// Install the optional static tray (0.4.0 ticket 11). Validates + deep-clones the declared
+	// Tray_Config into app-owned storage (the native indicator is built later, at run() startup);
+	// a malformed static tray fails create() as a startup error rather than launching an app whose
+	// tray silently never appears. The main window and bridge are already up, so a failure here
+	// tears them down on the leak-free path, exactly like an open_main_window failure.
+	if e := install_static_tray(app, config); e != .None {
+		if app.view != nil {
+			webview.destroy(app.view)
+		}
+		free_app_memory(app)
+		return nil, e
+	}
 	return app, .None
 }
 
-// Enter the native event loop. Blocks until the window is closed by the user or
-// close() is called, then marks the app Closed and returns to the caller. It does
-// NOT release resources — the caller calls destroy for that, after it has stopped
-// and joined any threads that emit through this app (see the ownership contract
-// above). Splitting run from destroy is what lets the hello example's counter:tick
-// timer be stopped and joined before the WebView is torn down, closing the POC's
-// teardown race. Returns .Invalid_State (without entering the loop) if called
-// anywhere but the Created state, and .None once the loop has returned normally.
+// Install the application's static tray from its config, if it declared one. Returns .None when
+// there is no tray or the tray was installed cleanly, or .Invalid_Tray_Config when the declared
+// Tray_Config is rejected (empty id, bad icon, malformed menu). The wire-tier reason is logged; the
+// startup Error is what create() surfaces to the caller.
+@(private)
+install_static_tray :: proc(app: ^App, config: App_Config) -> Error {
+	tray_config, has := config.tray.?
+	if !has {
+		return .None
+	}
+	if err, is_err := install_tray(app, tray_config).?; is_err {
+		fmt.eprintfln("[sleipnir] invalid static tray config: %s (%s)", err.message, err.code)
+		return .Invalid_Tray_Config
+	}
+	return .None
+}
+
+// Enter the native event loop. Drives the lifecycle state machine (lifecycle.odin):
+// Created -> Starting -> Running, blocks in the loop until the window is closed by the user
+// or an exit is requested (close(), or a future tray/menu Quit), then runs the deterministic
+// shutdown sequence and lands in Stopped before returning. It does NOT release resources —
+// the caller calls destroy for that, after it has stopped and joined any threads that emit
+// through this app (see the ownership contract above). Splitting run from destroy is what
+// lets the hello example's counter:tick timer be stopped and joined before the WebView is
+// torn down, closing the POC's teardown race. Returns .Invalid_State (without entering the
+// loop) if called anywhere but the Created state, and .None once the loop has returned.
 run :: proc(app: ^App) -> Error {
 	// Contract-generation build: instead of an event loop, walk the registries, dump
 	// the contract (or inspect), and exit. The app's main() is unchanged — this
@@ -193,43 +300,67 @@ run :: proc(app: ^App) -> Error {
 	when SLEIPNIR_MODE == "generate" {
 		os.exit(run_generate_mode(app))
 	}
-	if sync.atomic_load(&app.state) != .Created {
+	// Created -> Starting. transition fails clearly (without entering the loop) if the app
+	// is anywhere else, so a run() after shutdown is a safe no-op that leaves the state be.
+	if err := transition(app, .Starting); err != .None {
 		fmt.eprintln("[sleipnir] run() ignored: app is not in the Created state")
-		return .Invalid_State
+		return err
 	}
-	sync.atomic_store(&app.state, .Running)
-	webview.run(app.view)
-	// The loop has returned. Enter Closing so any in-flight cross-thread emit is
-	// dropped and no new task/capability op starts, then cancel and JOIN every task
-	// worker before the caller tears the app down — the F3 "state outlives tasks"
-	// guarantee (X6). Only then publish Closed.
-	sync.atomic_store(&app.state, .Closing)
-	shutdown_tasks(app)
-	// Revoke every temporary user-selected authorization AFTER the task workers are
-	// joined — a worker could still be reading through a grant until then (S5/X6).
-	fs_auth_revoke_all(app)
-	sync.atomic_store(&app.state, .Closed)
+	emit_lifecycle(app, EVENT_APP_STARTING, Application_Lifecycle_Event{})
+	// Starting -> Running: publish before entering the loop so emit and inspect see Running.
+	transition(app, .Running)
+	emit_lifecycle(app, EVENT_APP_READY, Application_Lifecycle_Event{})
+	// Windowless startup (0.4.0 ticket 17): bring GTK up before anything touches it. Normally
+	// webview_create does this when the main window opens, but a windowless app opened none — so the
+	// tray mount and later window creation would hit an uninitialised toolkit. init_windowless fails
+	// only when no display is reachable; treat that as a runtime failure and run the shutdown
+	// sequence rather than entering (or aborting in) the loop.
+	windowless := app.config.startup == .Windowless
+	if windowless {
+		if !webview.init_windowless() {
+			fmt.eprintln("[sleipnir] windowless startup failed: GTK could not be initialised (no display?)")
+			begin_shutdown(app, .Runtime_Failure)
+			shutdown_sequence(app)
+			transition(app, .Stopped)
+			return .Webview_Init_Failed
+		}
+	}
+	// Build the native tray now the app is Running and GTK is up (0.4.0 ticket 11). A no-op unless a
+	// static tray was declared; where no StatusNotifier host runs it degrades honestly (no fake tray),
+	// so this never blocks the loop from starting.
+	tray_mount_native(app)
+	// Enter the event loop. A normal app runs the main window's loop; a windowless app runs a bare
+	// GTK loop with no window (0.4.0 ticket 17). Both iterate the same global default GMainContext,
+	// so a window created later is serviced by whichever loop is running.
+	if windowless {
+		webview.run_windowless()
+	} else {
+		webview.run(app.view)
+	}
+	// The loop has returned. If nobody claimed shutdown yet, the user closed the OS window —
+	// claim it now as Last_Window_Closed. First-wins: a prior close()/tray Quit keeps its own
+	// reason (begin_shutdown returns false and changes nothing). This moves us to Stopping so
+	// any in-flight cross-thread emit is dropped and no new task/capability op starts.
+	//
+	// A windowless loop only ever returns because request_exit called terminate_windowless (it has
+	// no window to close), and request_exit already claimed shutdown with the real reason — so this
+	// fallback is a first-wins no-op there. For a windowed app the last window closing ends the loop;
+	// whether that exits the app is the lifetime-policy branch consumed in window_destroy_core (06).
+	begin_shutdown(app, .Last_Window_Closed)
+	// Run the deterministic shutdown order (§30): cancel + JOIN task workers (the F3 "state
+	// outlives tasks" guarantee, X6), revoke temporary fs authorizations after they are
+	// joined, and the window/tray/menu/event seams the later tickets fill in. Then Stopped.
+	shutdown_sequence(app)
+	transition(app, .Stopped)
 	return .None
 }
 
-// Resolve the app's native top-level window handle — the parent dialogs and the
-// clipboard need — through the webview seam, or nil when the app has no usable
-// WebView (not created yet, or destroyed). The capability handlers pass this to
-// the dialogs/clipboard packages so those packages need no runtime dependency.
-native_window :: proc(app: ^App) -> rawptr {
-	if app == nil || app.view == nil {
-		return nil
-	}
-	return webview.native_window(app.view)
-}
-
-// Ask a running event loop to exit, so a blocked run() returns. UI-thread-only.
-// A no-op unless the app is running.
+// Ask a running event loop to exit, so a blocked run() returns. UI-thread-only. This is the
+// Explicit_Request exit source (prompt §20): it records that reason (first-wins) and unblocks
+// the loop. A no-op unless the app is Running — request_exit returns a structured .Invalid_State
+// then, which close() intentionally swallows to keep its fire-and-forget signature.
 close :: proc(app: ^App) {
-	if sync.atomic_load(&app.state) != .Running {
-		return
-	}
-	webview.terminate(app.view)
+	request_exit(app, .Explicit_Request)
 }
 
 // Release the native WebView and every App-owned allocation. Idempotent: a second
@@ -272,6 +403,20 @@ free_app_memory :: proc(app: ^App) {
 	delete(app.config.dev_url, app.allocator)
 	delete(app.config.entry_path, app.allocator)
 	delete(app.config.identifier, app.allocator)
+	// Free every registered window record and the registry map (shutdown_windows already emptied it
+	// in the run() path; this covers the no-run() teardown). Native handles are not touched here —
+	// the main window's handle is destroyed above via webview.destroy.
+	window_registry_free(app)
+	// Free every installed menu record and the registry map (shutdown_menus already emptied it in
+	// the run() path; this covers the no-run() teardown, like the window registry above). Native
+	// menubars are children of their windows and were destroyed with them, so nothing native is
+	// touched here — menu_registry_free frees only Odin memory and no-ops on the second call.
+	menu_registry_free(app)
+	// Free the application tray (0.4.0 ticket 11). shutdown_tray already destroyed the native
+	// indicator and freed the record in the run() path; this covers the no-run() teardown, where the
+	// static tray was installed at create() but never mounted (its handle is nil, so only Odin memory
+	// is freed). No-ops on the second call (app.tray is nil).
+	tray_registry_free(app)
 	// Free every remaining temporary authorization (shutdown already revoked them in
 	// the run() path; this covers the no-run() teardown) and the store map.
 	fs_auth_free(app)

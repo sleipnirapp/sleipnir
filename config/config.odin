@@ -54,12 +54,31 @@ Build_Config :: struct {
 // the authorize() gate enforces. Read and write filesystem scopes are separate glob
 // lists; a "$USER_SELECTED" entry gates dynamic per-path authorization.
 Capabilities_Config :: struct {
-	dialog_open:     bool,
-	dialog_save:     bool,
-	clipboard_read:  bool,
-	clipboard_write: bool,
-	fs_read:         []string,
-	fs_write:        []string,
+	dialog_open:      bool,
+	dialog_save:      bool,
+	clipboard_read:   bool,
+	clipboard_write:  bool,
+	fs_read:          []string,
+	fs_write:         []string,
+	// Window & application control grants (0.4.0 ticket 08, prompt §8/§19). Deny-by-default like
+	// the rest: an app declares `capabilities.window` / `capabilities.application` to let its
+	// frontend read/manage/create windows or ask the app to exit; an unknown field under either
+	// group fails validation (prompt §8 "unknown permission fields fail validation").
+	window_read:      bool,
+	window_manage:    bool,
+	window_create:    bool,
+	application_read: bool,
+	application_exit: bool,
+	// Native menu control grants (0.4.0 ticket 10, prompt §14). menu.manage lets the frontend set
+	// and mutate menus; menu.read is reserved for the menu inspection a later ticket exposes. Deny-
+	// by-default; an unknown field under `capabilities.menu` fails validation.
+	menu_read:        bool,
+	menu_manage:      bool,
+	// System tray control grants (0.4.0 ticket 11, prompt §17). tray.manage lets the frontend mutate
+	// the tray (tooltip/icon/visibility/menu, destroy); tray.read lets it read the tray facts. Deny-
+	// by-default; an unknown field under `capabilities.tray` fails validation.
+	tray_read:        bool,
+	tray_manage:      bool,
 }
 
 Window_Config :: struct {
@@ -330,7 +349,8 @@ load_capabilities :: proc(root: json.Object, allocator: runtime.Allocator) -> (C
 	if !is_obj {
 		return {}, err(.Wrong_Type, "capabilities", "field must be a JSON object", allocator)
 	}
-	if key, found := first_unknown(obj, {"dialog", "clipboard", "filesystem"}); found {
+	if key, found := first_unknown(obj, {"dialog", "clipboard", "filesystem", "window", "application", "menu", "tray"});
+	   found {
 		return {}, err(.Unknown_Field, join_path("capabilities", key, context.temp_allocator), "unknown field", allocator)
 	}
 
@@ -345,7 +365,131 @@ load_capabilities :: proc(root: json.Object, allocator: runtime.Allocator) -> (C
 		delete_string_slice(c.fs_read, allocator)
 		return {}, verr
 	}
+	if c.window_read, c.window_manage, c.window_create, verr = load_window_caps(obj, allocator);
+	   verr.kind != .None {
+		delete_string_slice(c.fs_read, allocator)
+		delete_string_slice(c.fs_write, allocator)
+		return {}, verr
+	}
+	if c.application_read, c.application_exit, verr = load_application_caps(obj, allocator);
+	   verr.kind != .None {
+		delete_string_slice(c.fs_read, allocator)
+		delete_string_slice(c.fs_write, allocator)
+		return {}, verr
+	}
+	if c.menu_read, c.menu_manage, verr = load_menu_caps(obj, allocator); verr.kind != .None {
+		delete_string_slice(c.fs_read, allocator)
+		delete_string_slice(c.fs_write, allocator)
+		return {}, verr
+	}
+	if c.tray_read, c.tray_manage, verr = load_tray_caps(obj, allocator); verr.kind != .None {
+		delete_string_slice(c.fs_read, allocator)
+		delete_string_slice(c.fs_write, allocator)
+		return {}, verr
+	}
 	return c, {}
+}
+
+// load_tray_caps parses the optional `capabilities.tray` group (0.4.0 ticket 11, prompt §17): read
+// (tray inspection) and manage (mutate/destroy the tray). Absent means deny-all; an unknown field
+// fails validation.
+@(private)
+load_tray_caps :: proc(caps: json.Object, allocator: runtime.Allocator) -> (read: bool, manage: bool, cerr: Config_Error) {
+	raw, has := caps["tray"]
+	if !has {
+		return false, false, {}
+	}
+	obj, is_obj := raw.(json.Object)
+	if !is_obj {
+		return false, false, err(.Wrong_Type, "capabilities.tray", "field must be a JSON object", allocator)
+	}
+	if key, found := first_unknown(obj, {"read", "manage"}); found {
+		return false, false, err(.Unknown_Field, join_path("capabilities.tray", key, context.temp_allocator), "unknown field", allocator)
+	}
+	if read, cerr = optional_bool(obj, "read", "capabilities.tray.read", false); cerr.kind != .None {
+		return false, false, clone_err(cerr, allocator)
+	}
+	if manage, cerr = optional_bool(obj, "manage", "capabilities.tray.manage", false); cerr.kind != .None {
+		return false, false, clone_err(cerr, allocator)
+	}
+	return read, manage, {}
+}
+
+// load_menu_caps parses the optional `capabilities.menu` group (0.4.0 ticket 10, prompt §14): read
+// (menu inspection) and manage (set/mutate menus). Absent means deny-all; an unknown field fails
+// validation.
+@(private)
+load_menu_caps :: proc(caps: json.Object, allocator: runtime.Allocator) -> (read: bool, manage: bool, cerr: Config_Error) {
+	raw, has := caps["menu"]
+	if !has {
+		return false, false, {}
+	}
+	obj, is_obj := raw.(json.Object)
+	if !is_obj {
+		return false, false, err(.Wrong_Type, "capabilities.menu", "field must be a JSON object", allocator)
+	}
+	if key, found := first_unknown(obj, {"read", "manage"}); found {
+		return false, false, err(.Unknown_Field, join_path("capabilities.menu", key, context.temp_allocator), "unknown field", allocator)
+	}
+	if read, cerr = optional_bool(obj, "read", "capabilities.menu.read", false); cerr.kind != .None {
+		return false, false, clone_err(cerr, allocator)
+	}
+	if manage, cerr = optional_bool(obj, "manage", "capabilities.menu.manage", false); cerr.kind != .None {
+		return false, false, clone_err(cerr, allocator)
+	}
+	return read, manage, {}
+}
+
+// load_window_caps parses the optional `capabilities.window` group (0.4.0 ticket 08, prompt §8):
+// read (get/list), manage (show/hide/focus/close/destroy) and create. Absent means deny-all;
+// an unknown field fails validation.
+@(private)
+load_window_caps :: proc(caps: json.Object, allocator: runtime.Allocator) -> (read: bool, manage: bool, create: bool, cerr: Config_Error) {
+	raw, has := caps["window"]
+	if !has {
+		return false, false, false, {}
+	}
+	obj, is_obj := raw.(json.Object)
+	if !is_obj {
+		return false, false, false, err(.Wrong_Type, "capabilities.window", "field must be a JSON object", allocator)
+	}
+	if key, found := first_unknown(obj, {"read", "manage", "create"}); found {
+		return false, false, false, err(.Unknown_Field, join_path("capabilities.window", key, context.temp_allocator), "unknown field", allocator)
+	}
+	if read, cerr = optional_bool(obj, "read", "capabilities.window.read", false); cerr.kind != .None {
+		return false, false, false, clone_err(cerr, allocator)
+	}
+	if manage, cerr = optional_bool(obj, "manage", "capabilities.window.manage", false); cerr.kind != .None {
+		return false, false, false, clone_err(cerr, allocator)
+	}
+	if create, cerr = optional_bool(obj, "create", "capabilities.window.create", false); cerr.kind != .None {
+		return false, false, false, clone_err(cerr, allocator)
+	}
+	return read, manage, create, {}
+}
+
+// load_application_caps parses the optional `capabilities.application` group (0.4.0 ticket 08,
+// prompt §19): read (get-info) and exit. Absent means deny-all; an unknown field fails validation.
+@(private)
+load_application_caps :: proc(caps: json.Object, allocator: runtime.Allocator) -> (read: bool, exit: bool, cerr: Config_Error) {
+	raw, has := caps["application"]
+	if !has {
+		return false, false, {}
+	}
+	obj, is_obj := raw.(json.Object)
+	if !is_obj {
+		return false, false, err(.Wrong_Type, "capabilities.application", "field must be a JSON object", allocator)
+	}
+	if key, found := first_unknown(obj, {"read", "exit"}); found {
+		return false, false, err(.Unknown_Field, join_path("capabilities.application", key, context.temp_allocator), "unknown field", allocator)
+	}
+	if read, cerr = optional_bool(obj, "read", "capabilities.application.read", false); cerr.kind != .None {
+		return false, false, clone_err(cerr, allocator)
+	}
+	if exit, cerr = optional_bool(obj, "exit", "capabilities.application.exit", false); cerr.kind != .None {
+		return false, false, clone_err(cerr, allocator)
+	}
+	return read, exit, {}
 }
 
 @(private)

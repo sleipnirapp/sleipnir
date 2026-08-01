@@ -25,6 +25,21 @@ import "core:sync"
 Command_Context :: struct {
 	command:    string,
 	user_state: rawptr, // application-owned state (F3); recover it with sleipnir.state(ctx, ^T)
+	// The id of the window this invocation originated from (0.4.0 ticket 07, prompt §23). The
+	// per-window bridge (bridge.odin) stamps it so a command can tell WHICH window called it;
+	// recover it with command_window_id(ctx). Empty when the invocation has no originating
+	// window (a headless/internal dispatch) — the runtime never assumes every command has one.
+	// It is the window's stable id string, NEVER a native handle (§23: no raw platform handle).
+	window_id:  string,
+}
+
+// The id of the window a command was invoked from (0.4.0 ticket 07, prompt §23:
+// `command_window_id(ctx)`). ok=false when this invocation has no originating window — a
+// command invoked outside any window (an internal or headless dispatch) is still valid, so
+// callers branch on ok rather than assuming a window always exists. Only the stable id
+// crosses here; a native handle never enters the command context (§23/§33).
+command_window_id :: proc(ctx: ^Command_Context) -> (id: string, ok: bool) {
+	return ctx.window_id, ctx.window_id != ""
 }
 
 // Structured error a command handler returns. A zero-value Command_Error (empty
@@ -152,7 +167,12 @@ command :: proc(
 // Dispatch a parsed request to its registered command. Unregistered commands
 // return a structured UNKNOWN_COMMAND error; a handler's structured error is
 // surfaced as an error response. Never panics — every path returns a Response.
-dispatch :: proc(app: ^App, request: Request) -> Response {
+// `window_id` is the id of the window this request came from (0.4.0 ticket 07). The
+// per-window bridge passes it; internal and headless callers omit it (defaulting to ""),
+// so a command dispatched without a window still runs — command_window_id then reports
+// ok=false. It is stamped onto Command_Context so window-scoped commands (prompt §23) can
+// read it; it never reaches the capability path's native view (§23: no raw handle).
+dispatch :: proc(app: ^App, request: Request, window_id: string = "") -> Response {
 	// Reserved task-control commands are routed first: unlike an app command handler
 	// they need the ^App (task registry + worker threads), so they are handled here
 	// rather than through the type-erased command registry. They are not
@@ -181,6 +201,18 @@ dispatch :: proc(app: ^App, request: Request) -> Response {
 		return Response{id = request.id, type = "response", ok = true, payload = result}
 	}
 
+	// A frontend command arriving after shutdown has begun must not run against an application
+	// that is being torn down (prompt §30/§34 "frontend command during stopping"). The reserved
+	// capabilities and task-control commands handled above already carry their own shutdown-aware
+	// semantics (window/tray/menu ops and task.start → RUNTIME_SHUTTING_DOWN; application.exit →
+	// idempotent already-stopping), so this guards the one remaining surface: APPLICATION-registered
+	// command handlers. Once state is >= .Stopping they get a structured RUNTIME_SHUTTING_DOWN rather
+	// than executing against half-freed state. `>= .Stopping` is the same ordinal shutting-down check
+	// the registration/start sites use.
+	if sync.atomic_load(&app.state) >= .Stopping {
+		return error_response(request.id, request.command, runtime_error(.RUNTIME_SHUTTING_DOWN, "the runtime is shutting down"))
+	}
+
 	entry, found := app.commands[request.command]
 	if !found {
 		return error_response(
@@ -190,7 +222,7 @@ dispatch :: proc(app: ^App, request: Request) -> Response {
 		)
 	}
 
-	ctx := Command_Context{command = request.command, user_state = app.user_state}
+	ctx := Command_Context{command = request.command, user_state = app.user_state, window_id = window_id}
 	result, cmd_err := entry.adapter(entry.handler, &ctx, request.payload)
 	if err, is_err := cmd_err.?; is_err {
 		return error_response(request.id, request.command, err)
