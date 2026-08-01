@@ -245,6 +245,22 @@ main_window_config_maps_startup_mode :: proc(t: ^testing.T) {
 	}
 }
 
+// The main window's close behavior comes from App_Config.main_window_close_behavior (0.4.0 ticket
+// 18, prompt §9/§21). The zero value stays .Destroy — 0.3.0-compatible (closing destroys, and under
+// the default exit-on-last policy exits the app); an app opts into .Hide for the resident pattern
+// (hide-but-stay-registered on close). Nothing else about the mapping changes.
+@(test)
+main_window_config_maps_close_behavior :: proc(t: ^testing.T) {
+	def := main_window_config(App_Config{})
+	testing.expect_value(t, def.close_behavior, Window_Close_Behavior.Destroy)
+
+	hide := main_window_config(App_Config{main_window_close_behavior = .Hide})
+	testing.expect_value(t, hide.close_behavior, Window_Close_Behavior.Hide)
+	// Opting into hide-on-close does not disturb the rest of the 0.3.0 mapping.
+	testing.expect_value(t, hide.id, MAIN_WINDOW_ID)
+	testing.expect(t, hide.participates_in_lifetime)
+}
+
 // The window status wire spellings surfaced through Window_Info (deliberately lowercase, chosen not
 // reflected).
 @(test)

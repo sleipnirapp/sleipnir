@@ -233,6 +233,36 @@ window_close_hide_keeps_last_window_alive :: proc(t: ^testing.T) {
 	testing.expect_value(t, window_count(&app), 1)
 }
 
+// The resident round-trip (0.4.0 ticket 18, unblocks 14): a main window built from an App_Config
+// that opts into hide-on-close, under Explicit_Exit + Hidden startup, hides — not destroys — when
+// closed. It stays registered and keeps the app alive (so its frontend and its tray-menu event
+// receiver survive), and can be shown again from the tray. This is the runtime affordance the
+// resident Tray Monitor needs. The window is registered exactly as create() would, via
+// main_window_config, so the whole App_Config -> main_window_config -> close path is exercised.
+@(test)
+main_window_hide_on_close_resident_roundtrip :: proc(t: ^testing.T) {
+	app := new_ops_app()
+	defer window_registry_free(&app)
+	app.state = .Running
+	app.config = App_Config {
+		lifetime                   = .Explicit_Exit,
+		startup                    = .Hidden,
+		main_window_close_behavior = .Hide,
+	}
+	window_register(&app, main_window_config(app.config), nil) // born Ready (Hidden startup)
+
+	// Closing hides, not destroys: app stays alive, no exit is requested, window still registered.
+	testing.expect(t, close_window(&app, MAIN_WINDOW_ID) == nil)
+	testing.expect_value(t, application_status(&app), Application_Status.Running)
+	testing.expect_value(t, application_exit_reason(&app), Application_Exit_Reason.None)
+	testing.expect_value(t, status_of(&app, MAIN_WINDOW_ID), Window_Status.Hidden)
+	testing.expect_value(t, window_count(&app), 1)
+
+	// Show-after-close round-trip: the resident window comes back on a tray "Show".
+	testing.expect(t, show_window(&app, MAIN_WINDOW_ID) == nil)
+	testing.expect_value(t, status_of(&app, MAIN_WINDOW_ID), Window_Status.Visible)
+}
+
 // Transition ordering is predictable per window: Ready -> Visible -> Hidden -> Visible, each step
 // observable through the reported status (the event ordering §34 asks for, at the state level the
 // headless tests can see).

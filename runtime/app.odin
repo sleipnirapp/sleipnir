@@ -65,6 +65,15 @@ App_Config :: struct {
 	// vocabulary, validation and decision logic live in lifetime.odin.
 	lifetime:   Application_Lifetime,
 	startup:    Startup_Mode,
+	// Close behavior of the implicit main window (0.4.0 ticket 18, prompt §9/§21). The zero value
+	// .Destroy preserves 0.3.0-alpha behaviour: closing the main window destroys it (and, under the
+	// default Exit_On_Last_Window_Close policy, exits the app). An app opts into .Hide to make the
+	// main window hide-but-stay-registered on close — the resident pattern: a hidden main window
+	// keeps its frontend (and thus its tray/menu event receiver) alive and re-showable, and under
+	// Explicit_Exit the application lives on. Only meaningful alongside a policy that keeps the app
+	// running once the window hides (e.g. Explicit_Exit); the field only sets the main window's
+	// close_behavior — it is threaded into main_window_config (window_registry.odin).
+	main_window_close_behavior: Window_Close_Behavior,
 	// Optional static system tray (0.4.0 ticket 11, prompt §15/§16). When present, the runtime
 	// creates the tray at startup (the application declares it, like the main window — no frontend
 	// tray.create grant is needed, §32) and destroys it during shutdown. create() validates and

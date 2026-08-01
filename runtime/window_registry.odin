@@ -329,8 +329,10 @@ window_registry_free :: proc(app: ^App) {
 // Map the implicit single-window App_Config into the new window model (prompt §22). Existing
 // 0.3.0-alpha apps set only App_Config's window fields and never touch the registry API; create
 // registers this derived main window for them, so they run unchanged while the registry becomes the
-// single source of truth for "what windows exist". The main window gets the stable id "main",
-// close_behavior Destroy and participates_in_lifetime true — the 0.3.0 semantics (§22).
+// single source of truth for "what windows exist". The main window gets the stable id "main" and
+// participates_in_lifetime true — the 0.3.0 semantics (§22). Its close behavior comes from
+// App_Config.main_window_close_behavior, whose zero value is .Destroy (0.3.0-compatible); an app
+// opts into .Hide for the resident pattern (0.4.0 ticket 18) — hide-but-stay-registered on close.
 //
 // visible / minimized derive from the startup mode (0.4.0 ticket 17 landed the mechanics):
 //   - Visible   -> shown (born Visible); the 0.3.0 default.
@@ -350,7 +352,7 @@ main_window_config :: proc(cfg: App_Config) -> Window_Config {
 		minimized                = cfg.startup == .Minimized,
 		resizable                = cfg.resizable,
 		decorations              = true,
-		close_behavior           = .Destroy,
+		close_behavior           = cfg.main_window_close_behavior,
 		participates_in_lifetime = true,
 		route                    = cfg.entry_path,
 	}
