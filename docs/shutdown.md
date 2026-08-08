@@ -69,6 +69,15 @@ returns `false` without touching the WebView. No eval reaches a page that is abo
 This is deliberately step 2, before every free below, because a joined worker is the precondition
 for steps 3–6 being safe.
 
+### 2b. Stop filesystem watchers + JOIN the inotify reader — `shutdown_watchers`
+
+Every filesystem watcher (`sleipnir.fs.watch.*`, ticket 12) is stopped and the single background
+inotify reader thread is **joined** here, right after the task workers and before any state is freed —
+for the same reason: the reader emits change events through the event channel, so it must be joined
+before its app state can go away, and a change that races into `Stopping` is dropped by `emit`'s
+Running-only guard rather than delivered into a page being torn down. There are **no persistent
+watchers** (prompt §8) — nothing survives this step. `watch_registry_free` is idempotent.
+
 ### 3. Close / destroy all windows — `shutdown_windows` → `window_close_all`
 
 Secondary windows' native handles are destroyed (their in-window menubars are children and die with

@@ -2,6 +2,164 @@
 
 All notable changes to Sleipnir are recorded here.
 
+## [Unreleased] — Native Capability Library
+
+Work toward `0.5.0-alpha`. The version bump itself is deferred to release hardening.
+
+### Added
+
+- **Shared capability descriptor** — the `Capability_Entry` is confirmed as the one
+  source of truth every capability registers through; registration, contract
+  generation, TypeScript generation and inspection all read it, never a parallel
+  metadata struct. A capability's stable public name (the dotted TypeScript path,
+  `sleipnir:tray:get` → `tray.get`) is a pure projection of its reserved command
+  (`capability_public_name`), so it is never stored redundantly and cannot drift.
+  Registration now refuses a command that maps to no valid public name and two
+  distinct commands that collide on one public name (`DUPLICATE_CAPABILITY_NAME`).
+  See [native-capabilities.md](docs/native-capabilities.md).
+- **Capability availability model** — a read-only availability axis distinct from
+  permission: `Capability_Status{available, unavailable, unsupported, permission-denied}`
+  computed from platform support, an optional runtime backend `probe`, and the grant —
+  in that precedence, so an enabled grant never implies availability and an unsupported
+  capability never silently succeeds. Exposed through two reserved, ungated
+  introspection commands `sleipnir:runtime:get-capability` /
+  `sleipnir:runtime:list-capabilities`, returning `CapabilityInfo { name, available,
+  enabled, platform, status, reason }`. Wrapped in the SDK as
+  `sleipnir.runtime.getCapability(name)` / `sleipnir.runtime.listCapabilities()`.
+- **Safe external URLs** — `sleipnir.shell.openExternal(url)` opens a validated external
+  URL with the operating system's default handler, and nothing more: no command
+  execution, shell script, executable path, argument or environment injection. The OS
+  opener (`xdg-open`) receives the URL as a separate `argv` element, so no shell ever
+  interprets it. Deny-by-default (permission `shell.openExternal`, reserved command
+  `sleipnir:shell:open-external`) and strictly validated through the same `authorize()`
+  gate — a malformed URL, a missing/unsupported scheme, or shell-metacharacter input is
+  rejected before the opener is ever reached, so a raw RPC cannot bypass validation.
+  Allowed schemes default to `https`/`http`/`mailto` and may be extended (never narrowed)
+  through `capabilities.shell.openExternal.schemes`; the effective allowlist is recorded
+  in the contract's `urlSchemes` policy. New error codes `INVALID_URL`,
+  `URL_SCHEME_DENIED`, `OPEN_EXTERNAL_FAILED`. This is the first capability through the
+  shared descriptor and establishes the authoring pattern the remaining 0.5.0 capabilities
+  follow — see [native-capabilities.md](docs/native-capabilities.md).
+- **Global shortcuts** — `sleipnir.shortcuts.register({ id, accelerator })` /
+  `unregister(id)` / `list()` register application-scoped global keyboard shortcuts that
+  fire while the app is unfocused. Accelerators are normalised (`Shift+Ctrl+Space` and
+  `Ctrl+Shift+Space` are one shortcut); ids are unique and accelerators cannot conflict.
+  Activating a shortcut emits a single typed `sleipnir:shortcuts:activated` event
+  (`{ id, accelerator }`) carrying the **effective** trigger the compositor bound — never
+  arbitrary native code (prompt §4). Deny-by-default behind `shortcuts.manage`
+  (register/unregister) and `shortcuts.read` (list), through the same `authorize()` gate.
+  The Linux backend is the XDG `org.freedesktop.portal.GlobalShortcuts` portal (spike 04,
+  zero new dependencies); where no portal backend, matching `.desktop`/app_id, or effective
+  trigger is present, registration fails honestly with `SHORTCUT_UNAVAILABLE` — never a fake
+  grab. Every registered shortcut is unbound and the portal session closed during the
+  deterministic shutdown sequence. New error codes `SHORTCUT_ALREADY_REGISTERED`,
+  `SHORTCUT_NOT_FOUND`, `SHORTCUT_CONFLICT`, `INVALID_ACCELERATOR`, `SHORTCUT_UNAVAILABLE`,
+  `SHORTCUT_REGISTRATION_FAILED`.
+- **Application directories** — `sleipnir.paths.getApplicationDirectories()` returns the app's
+  logical directories `{ data, config, cache, resources }` as absolute paths (prompt §11).
+  `data`/`config`/`cache` are the identifier-scoped `$APP_DATA`/`$APP_CONFIG`/`$APP_CACHE` roots
+  under the XDG base directories (reused from the filesystem capability, not re-implemented);
+  `resources` is the running executable's read-only directory. Obtaining a path grants **no**
+  filesystem access — `paths.read` hands out the strings only, and reading or writing any of them
+  still requires the scoped filesystem capability. No raw environment variables are exposed and a
+  missing application identifier fails honestly with `CAPABILITY_UNAVAILABLE`, never a silent
+  `$HOME` fallback. Deny-by-default (permission `paths.read`, reserved command
+  `sleipnir:paths:get-application-directories`), through the same `authorize()` gate. No new error
+  codes.
+- **Filesystem watchers** — `sleipnir.fs.watch.start({ path, recursive?, events? })` / `get(id)` /
+  `list()` / `stop(id)` observe a file or directory subtree and report changes as a typed
+  `sleipnir:fs:watch:event` (`FileWatchEvent { watcherId, kind, path, oldPath? }`, `kind` one of
+  `created`/`modified`/`removed`/`renamed`). This is the first **nested** capability namespace
+  (`fs.watch.*`, from the four reserved `sleipnir:fs:watch:*` commands) and the first with a real
+  background worker thread. The watched path is authorized against a new, separate
+  `capabilities.filesystem.watch` scope list — the *same* realpath + component-prefix containment as
+  read/write, so a watcher cannot escape its scope and a symlink out of the tree is `SYMLINK_ESCAPE`;
+  watching is independent of read/write and grants change observation, never file contents. The Linux
+  backend is inotify (stdlib `core:sys/linux`, **zero new dependencies**): one instance and one reader
+  thread for the whole application, recursive watches add a watch per real subdirectory (symlinked dirs
+  are not followed) and pick up new ones as they are created. The reader thread never touches the
+  WebView — it delivers changes solely through the thread-safe event channel, broadcast to every window
+  (watchers are application-scoped). Moves are correlated into a `renamed` (with `oldPath`); consecutive
+  `modified` events are coalesced; the optional `events` filter narrows the reported kinds. Deny-by-
+  default behind `filesystem.watch`, through the same `authorize()` gate. Every watcher and the reader
+  thread are stopped and joined during the deterministic shutdown sequence — there are no persistent
+  watchers. New error codes `WATCHER_NOT_FOUND`, `WATCHER_ALREADY_STOPPED`, `WATCHER_CREATION_FAILED`,
+  `WATCH_PATH_NOT_ALLOWED`, `WATCH_LIMIT_REACHED`. See
+  [native-capabilities.md](docs/native-capabilities.md) and [filesystem.md](docs/filesystem.md).
+- **Deep links** — `sleipnir.deepLinks.getInitial()` resolves to the custom-scheme URL the app was
+  launched with (or `null`), and `sleipnir.deepLinks.onOpen(handler)` subscribes to links that arrive
+  while running as the reserved `sleipnir:deep-links:opened` event (`DeepLink { url, scheme }`). Schemes
+  come only from `capabilities.deepLinks.schemes`; a link whose scheme is not declared is
+  `DEEP_LINK_SCHEME_DENIED`, a malformed one `INVALID_DEEP_LINK`, and validation (pure, mirroring
+  `shell.openExternal`) runs on every entry point including the `argv`-captured launch link. Declaring at
+  least one scheme grants `deepLinks.read` (the list *is* the grant); `getInitial` is gated through the
+  same `authorize()` choke point. The runtime never navigates on the app's behalf and never creates a
+  window implicitly — it stores the launch link and broadcasts later links to every window; the frontend
+  interprets the route. A link handed in during shutdown is `DEEP_LINK_UNAVAILABLE`. **Deep-link
+  *reception* is validated and shipped; OS *scheme registration* (binding `myapp://` to the app) is a
+  packaging concern documented for a future release, not claimed here** — every link funnels through one
+  `accept_deep_link` string seam, so that later step adds only an OS adapter. New error codes
+  `INVALID_DEEP_LINK`, `DEEP_LINK_SCHEME_DENIED`, `DEEP_LINK_UNAVAILABLE`. See
+  [deep-links.md](docs/deep-links.md) and [native-capabilities.md](docs/native-capabilities.md).
+- **Richer window controls** — the `sleipnir.window.*` namespace gains ten operations on the existing
+  `window.read` / `window.manage` permissions (no new grant): `setTitle`, `getSize`, `setSize`,
+  `minimize`, `maximize`, `restore` and `setResizable` ship on the tested GNOME/Wayland backend, each
+  emitting the typed event it drives (`sleipnir:window:resized|minimized|maximized|restored`).
+  `setSize` validates geometry before touching the toolkit (`INVALID_WINDOW_GEOMETRY`). Because the
+  Wayland compositor owns window placement and stacking, `setPosition`, `getPosition` and
+  `setAlwaysOnTop` return `WINDOW_OPERATION_UNAVAILABLE` rather than faking success — shipped
+  present-but-unavailable so the typed surface is complete and the platform seam stays forward-portable;
+  `sleipnir:window:moved` is omitted for the same reason. New error codes `INVALID_WINDOW_GEOMETRY`,
+  `WINDOW_OPERATION_UNAVAILABLE`. See [windows.md](docs/windows.md) and
+  [multiple-windows.md](docs/multiple-windows.md).
+- **Clipboard extensions** — `sleipnir.clipboard.hasText()` reports whether the clipboard holds text
+  *without* reading its contents (resolves to `{ hasText }`), and `sleipnir.clipboard.clear()` replaces
+  the contents with empty text. Both are cleanly and deterministically supported on the tested
+  Linux/WebKitGTK backend with no new dependencies (`gtk_clipboard_wait_is_text_available` /
+  `gtk_clipboard_set_text("")`), so they ship rather than defer (prompt §12). They reuse the existing
+  `clipboard.readText` / `clipboard.writeText` permissions respectively — `hasText` reveals strictly
+  less than a read, and `clear` confers no authority beyond a write — so there is no new permission,
+  config key, or error code. Richer clipboard formats (HTML, images, file lists) remain out of scope.
+  See [native-capabilities.md](docs/native-capabilities.md).
+- **Notifications** — `sleipnir.notifications.show({ title, body, icon? })` posts a desktop notification and
+  `sleipnir.notifications.isAvailable()` reports whether the platform can deliver one, without posting.
+  Deny-by-default behind a single `notifications.show` permission (reserved commands
+  `sleipnir:notifications:show` / `sleipnir:notifications:is-available`), through the same `authorize()`
+  gate. Activating a notification emits one typed `sleipnir:notifications:activated` event — never
+  arbitrary native code. A malformed request, an invalid icon, or a platform that cannot deliver fails
+  honestly (`INVALID_NOTIFICATION`, `INVALID_NOTIFICATION_ICON`, `NOTIFICATION_FAILED`,
+  `NOTIFICATIONS_UNAVAILABLE`) rather than silently dropping the notification, and any temporary icon file
+  is released deterministically. See [native-capabilities.md](docs/native-capabilities.md).
+- **File drag & drop** — dropping files onto a WebView window emits the typed events
+  `sleipnir:drag-drop:entered` / `:left` / `:dropped` (the last carrying the dropped paths). This surface
+  is deliberately **event-driven, not command-driven**: the frontend invokes no native command, so there
+  is no `capability()` entry and nothing on the `authorize()` invoke path. It is gated once, at window
+  mount, by a deny-by-default `dragDrop.files` permission — with no grant the native drop target is never
+  installed, so no event fires and no path is authorized. Each dropped path is minted a *temporary*
+  filesystem read authorization through the same store the scoped filesystem capability uses, so a drop
+  grants exactly the paths dropped and nothing wider; the number of paths per drop is capped
+  (`MAX_DROP_FILES`) and a path that fails validation is rejected (`INVALID_DROPPED_PATH`,
+  `DRAG_DROP_UNAVAILABLE`). Text/URL drops are deferred, documented as not-yet-implemented rather than
+  faked. See [native-capabilities.md](docs/native-capabilities.md).
+- **Richer dialogs** — the `sleipnir.dialog.*` namespace gains `message({ title, message, level })`, a modal
+  informational alert with a single OK button, and `confirm({ title, message, confirmLabel? })`, which
+  resolves to `{ confirmed }` — a cancellation is `confirmed: false`, **not** an error. Each is
+  deny-by-default behind its own permission (`dialog.message` / `dialog.confirm`, reserved commands
+  `sleipnir:dialog:message` / `sleipnir:dialog:confirm`), through the same `authorize()` gate, and ships on
+  the tested Linux/WebKitGTK backend. The wire carries a message level and plain button captions, never a
+  toolkit response id. See [dialogs.md](docs/dialogs.md).
+
+### Deferred to release hardening
+
+- **Native Capability Showcase reference app** (spec §22) is not yet built. Every capability above carries
+  headless unit tests, but `shell`, `paths` and `fs.watch` are not yet registered in any example, so their
+  end-to-end runtime validation (external URL opening, watcher creation, application-directory inspection)
+  is deferred to the Showcase. Tracked as a follow-up.
+- **README capability overview** (spec §28) and the recommended per-capability focused docs are deferred;
+  the authoritative reference for this release is [native-capabilities.md](docs/native-capabilities.md).
+- **`dragDrop.text` / URL drops** — only file drops ship this release; text and URL drops are documented as
+  not-yet-implemented rather than faked.
+
 ## [0.4.0-alpha] — Resident Application Model
 
 This release separates the lifetime of the **application** from the lifetime of any

@@ -33,12 +33,31 @@ EVENT_WINDOW_FOCUSED :: "sleipnir:window:focused"
 EVENT_WINDOW_CLOSE_REQUESTED :: "sleipnir:window:close-requested"
 EVENT_WINDOW_CLOSED :: "sleipnir:window:closed"
 EVENT_WINDOW_DESTROYED :: "sleipnir:window:destroyed"
+// Richer-window-control events (0.5.0 ticket 14, prompt §9/§11/§15). Each is produced BY the control
+// op that causes it (set_window_size emits `resized`, minimize_window emits `minimized`, …), so it is
+// genuinely observable — the same "emit only what the op drives" rule as shown/hidden. The listed
+// `sleipnir:window:moved` is deliberately ABSENT (like `blurred`): setPosition is unavailable on
+// Wayland and a spontaneous compositor-driven move needs GTK configure-event wiring to observe
+// honestly, so it is not registered this release rather than faked (prompt §11).
+EVENT_WINDOW_RESIZED :: "sleipnir:window:resized"
+EVENT_WINDOW_MINIMIZED :: "sleipnir:window:minimized"
+EVENT_WINDOW_MAXIMIZED :: "sleipnir:window:maximized"
+EVENT_WINDOW_RESTORED :: "sleipnir:window:restored"
 
 // Payload carried by every window event except close-requested: just the window it concerns
 // (prompt §11 WindowEvent). The camelCase json tag is the wire contract the TS/contract
 // tickets (08/12) surface.
 Window_Event :: struct {
 	window_id: string `json:"windowId"`,
+}
+
+// Payload for resized (0.5.0 ticket 14, prompt §11): which window, and the new logical size it was
+// resized to. Emitted by set_window_size, so the size carried is the size the op applied. minimized /
+// maximized / restored carry no extra data, so they reuse the plain Window_Event above.
+Window_Resized_Event :: struct {
+	window_id: string `json:"windowId"`,
+	width:     int    `json:"width"`,
+	height:    int    `json:"height"`,
 }
 
 // Payload for close-requested (prompt §11 WindowCloseRequestedEvent): which window, and what
@@ -63,6 +82,12 @@ register_window_events :: proc(app: ^App) {
 	register_event(app, EVENT_WINDOW_CLOSE_REQUESTED, Window_Close_Requested_Event)
 	register_event(app, EVENT_WINDOW_CLOSED, Window_Event)
 	register_event(app, EVENT_WINDOW_DESTROYED, Window_Event)
+	// Richer-window-control events (0.5.0 ticket 14). `moved` is intentionally not registered (see the
+	// event-name block above) — the runtime does not fake an event it cannot observe honestly on Wayland.
+	register_event(app, EVENT_WINDOW_RESIZED, Window_Resized_Event)
+	register_event(app, EVENT_WINDOW_MINIMIZED, Window_Event)
+	register_event(app, EVENT_WINDOW_MAXIMIZED, Window_Event)
+	register_event(app, EVENT_WINDOW_RESTORED, Window_Event)
 }
 
 // Emit a window event on the same __sleipnir_receive channel as emit(), driven by the window

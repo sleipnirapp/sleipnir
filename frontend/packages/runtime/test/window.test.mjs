@@ -134,3 +134,89 @@ test("destroy() then operating on a destroyed window surfaces WINDOW_NOT_FOUND",
     return true;
   });
 });
+
+// --- richer window controls (0.5.0 ticket 14) --------------------------------
+
+// The id-only controls (minimize / maximize / restore) map to their commands with { id }, exactly
+// like show/hide/focus above — they are generated capability wrappers re-exported through window.ts.
+for (const [method, command] of [
+  ["minimize", "sleipnir:window:minimize"],
+  ["maximize", "sleipnir:window:maximize"],
+  ["restore", "sleipnir:window:restore"],
+]) {
+  test(`${method}() maps to ${command} with { id }`, async () => {
+    const bridge = withBridge(() => Promise.resolve(ok({})));
+
+    await sleipnirWindow[method]({ id: "main" });
+
+    const sent = JSON.parse(bridge.lastRequest());
+    assert.equal(sent.command, command);
+    assert.deepEqual(sent.payload, { id: "main" });
+  });
+}
+
+test("setTitle() forwards { id, title } to sleipnir:window:set-title", async () => {
+  const bridge = withBridge(() => Promise.resolve(ok({})));
+
+  await sleipnirWindow.setTitle({ id: "main", title: "Renamed" });
+
+  const sent = JSON.parse(bridge.lastRequest());
+  assert.equal(sent.command, "sleipnir:window:set-title");
+  assert.deepEqual(sent.payload, { id: "main", title: "Renamed" });
+});
+
+test("setSize() forwards { id, width, height } to sleipnir:window:set-size", async () => {
+  const bridge = withBridge(() => Promise.resolve(ok({})));
+
+  await sleipnirWindow.setSize({ id: "main", width: 1024, height: 768 });
+
+  const sent = JSON.parse(bridge.lastRequest());
+  assert.equal(sent.command, "sleipnir:window:set-size");
+  assert.deepEqual(sent.payload, { id: "main", width: 1024, height: 768 });
+});
+
+test("getSize() maps to sleipnir:window:get-size and parses { width, height }", async () => {
+  const bridge = withBridge(() => Promise.resolve(ok({ width: 1280, height: 720 })));
+
+  const size = await sleipnirWindow.getSize({ id: "main" });
+  assert.deepEqual(size, { width: 1280, height: 720 });
+
+  const sent = JSON.parse(bridge.lastRequest());
+  assert.equal(sent.command, "sleipnir:window:get-size");
+  assert.deepEqual(sent.payload, { id: "main" });
+});
+
+test("setResizable() forwards { id, resizable } to sleipnir:window:set-resizable", async () => {
+  const bridge = withBridge(() => Promise.resolve(ok({})));
+
+  await sleipnirWindow.setResizable({ id: "main", resizable: false });
+
+  const sent = JSON.parse(bridge.lastRequest());
+  assert.equal(sent.command, "sleipnir:window:set-resizable");
+  assert.deepEqual(sent.payload, { id: "main", resizable: false });
+});
+
+// The Wayland-restricted controls exist on the typed surface but surface WINDOW_OPERATION_UNAVAILABLE
+// rather than faking success — the runtime is honest about what the compositor does not let a client
+// drive (prompt §9). The SDK forwards the call; the honesty lives in the runtime op.
+for (const [method, command, payload] of [
+  ["getPosition", "sleipnir:window:get-position", { id: "main" }],
+  ["setPosition", "sleipnir:window:set-position", { id: "main", x: 10, y: 20 }],
+  ["setAlwaysOnTop", "sleipnir:window:set-always-on-top", { id: "main", alwaysOnTop: true }],
+]) {
+  test(`${method}() surfaces WINDOW_OPERATION_UNAVAILABLE on this platform`, async () => {
+    const bridge = withBridge(() =>
+      Promise.reject(fail("WINDOW_OPERATION_UNAVAILABLE", "not available on this platform")),
+    );
+
+    await assert.rejects(sleipnirWindow[method](payload), (err) => {
+      assert.ok(err instanceof SleipnirError);
+      assert.equal(err.code, "WINDOW_OPERATION_UNAVAILABLE");
+      return true;
+    });
+
+    const sent = JSON.parse(bridge.lastRequest());
+    assert.equal(sent.command, command);
+    assert.deepEqual(sent.payload, payload);
+  });
+}

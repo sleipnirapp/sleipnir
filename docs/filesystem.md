@@ -92,6 +92,12 @@ needs fd-based read/write, and `openat2(RESOLVE_BENEATH)` isn't wrapped in Odin 
   `$APP_DATA` root" via the component-wise prefix check (custom logic — `filepath.match` has no `**`;
   arbitrary mid-path globs are deferred).
 - **Read and write scopes are separate.**
+- **Watch scopes are a third, separate list** (`capabilities.filesystem.watch`, 0.5.0 ticket 12): a
+  filesystem watcher (`sleipnir.fs.watch.*`) may only watch a path contained by a declared watch scope,
+  checked through the *same* realpath + component-prefix containment (so a symlink cannot escape it) and
+  gated by the `filesystem.watch` permission. Watching is deliberately independent of read/write — a
+  watch scope grants observation of change events, never file contents. Temporary user-selected grants do
+  **not** extend to watching; only the configured watch scopes do.
 - **Selected file vs selected directory scopes are distinct** (see below): a selected file must not
   authorize its siblings; a selected directory must not authorize its parent.
 

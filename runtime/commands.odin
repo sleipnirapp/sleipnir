@@ -181,6 +181,14 @@ dispatch :: proc(app: ^App, request: Request, window_id: string = "") -> Respons
 		return handle_task_command(app, request)
 	}
 
+	// Reserved capability-introspection commands (getCapability / listCapabilities,
+	// 0.5.0 §2) are routed next, like the task commands: they need the ^App to read the
+	// capability registry and are ungated introspection, so they answer regardless of
+	// grants and even during shutdown (they mutate nothing).
+	if is_capability_introspection(request.command) {
+		return handle_capability_introspection(app, request)
+	}
+
 	// Capabilities are checked first: they share the RPC name space with commands
 	// (a name is unique across both registries), and every capability call funnels
 	// through this one choke point, so raw invoke cannot bypass the gate.

@@ -26,11 +26,13 @@ import "../../runtime"
 // stdlib-only (no GTK) so its security units run headless with no native link.
 
 // The access a concrete operation needs. Read ops (read/exists/list) require a
-// read scope; write ops (write/create/remove) require a write scope. Kept separate
-// from runtime.Fs_Access, which additionally has Read_Write for grants.
+// read scope; write ops (write/create/remove) require a write scope; a watch (0.5.0
+// ticket 12) requires a filesystem.watch scope. Kept separate from runtime.Fs_Access,
+// which additionally has Read_Write for grants.
 Mode :: enum {
 	Read,
 	Write,
+	Watch,
 }
 
 // filepath.join / filepath.clean return an allocator error alongside the path;
@@ -129,7 +131,15 @@ Scope_Root :: struct {
 // authorize_user_path).
 @(private)
 authorized_roots :: proc(app: ^runtime.App, mode: Mode) -> []Scope_Root {
-	scopes := mode == .Read ? app.capability_config.fs_read : app.capability_config.fs_write
+	scopes: []string
+	switch mode {
+	case .Read:
+		scopes = app.capability_config.fs_read
+	case .Write:
+		scopes = app.capability_config.fs_write
+	case .Watch:
+		scopes = app.capability_config.fs_watch
+	}
 	out := make([dynamic]Scope_Root, 0, len(scopes) + len(app.fs_auth), context.temp_allocator)
 
 	for scope in scopes {
@@ -325,6 +335,10 @@ access_covers :: proc(access: runtime.Fs_Access, mode: Mode) -> bool {
 		return access == .Read || access == .Read_Write
 	case .Write:
 		return access == .Write || access == .Read_Write
+	case .Watch:
+		// Watching is authorized ONLY through the configured filesystem.watch scopes (prompt §8), never
+		// through a temporary dialog/drop grant — so a temporary grant never extends to watching.
+		return false
 	}
 	return false
 }

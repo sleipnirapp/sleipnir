@@ -40,17 +40,44 @@
       "access": {"type": "string", "optional": false},
       "kind": {"type": "string", "optional": false}
     },
+    "Clipboard_Has_Text": {
+      "hasText": {"type": "boolean", "optional": false}
+    },
     "Clipboard_Text": {
       "text": {"type": "string", "optional": false}
+    },
+    "Confirm_Dialog_Options": {
+      "title": {"type": "string", "optional": false},
+      "message": {"type": "string", "optional": false},
+      "confirmLabel": {"type": "string", "optional": false},
+      "cancelLabel": {"type": "string", "optional": false},
+      "windowId": {"type": "string", "optional": false}
+    },
+    "Confirm_Result": {
+      "confirmed": {"type": "boolean", "optional": false}
     },
     "Content_Request": {
       "title": {"type": "string", "optional": false},
       "body": {"type": "string", "optional": false}
     },
+    "Deep_Link": {
+      "url": {"type": "string", "optional": false},
+      "scheme": {"type": "string", "optional": false}
+    },
+    "Deep_Link_Initial": {
+      "link": {"type": "Deep_Link", "optional": true}
+    },
     "Directory_Entry": {
       "name": {"type": "string", "optional": false},
       "path": {"type": "string", "optional": false},
       "kind": {"type": "string", "optional": false}
+    },
+    "Drag_Drop_Event": {
+      "windowId": {"type": "string", "optional": false}
+    },
+    "Drag_Drop_File": {
+      "path": {"type": "string", "optional": false},
+      "name": {"type": "string", "optional": false}
     },
     "Exists_Result": {
       "exists": {"type": "boolean", "optional": false}
@@ -61,6 +88,23 @@
     "File_Filter": {
       "name": {"type": "string", "optional": false},
       "extensions": {"type": "string[]", "optional": false}
+    },
+    "File_Watch_Event": {
+      "watcherId": {"type": "string", "optional": false},
+      "kind": {"type": "string", "optional": false},
+      "path": {"type": "string", "optional": false},
+      "oldPath": {"type": "string", "optional": true}
+    },
+    "File_Watcher": {
+      "id": {"type": "string", "optional": false},
+      "path": {"type": "string", "optional": false},
+      "recursive": {"type": "boolean", "optional": false}
+    },
+    "Files_Dropped_Event": {
+      "windowId": {"type": "string", "optional": false},
+      "files": {"type": "Drag_Drop_File[]", "optional": false},
+      "x": {"type": "number", "optional": true},
+      "y": {"type": "number", "optional": true}
     },
     "Id_Request": {
       "id": {"type": "number", "optional": false}
@@ -114,6 +158,12 @@
       "windowId": {"type": "string", "optional": false},
       "items": {"type": "Menu_Item_Request[]", "optional": false}
     },
+    "Message_Dialog_Options": {
+      "title": {"type": "string", "optional": false},
+      "message": {"type": "string", "optional": false},
+      "level": {"type": "string", "optional": false},
+      "windowId": {"type": "string", "optional": false}
+    },
     "Note": {
       "id": {"type": "number", "optional": false},
       "title": {"type": "string", "optional": false},
@@ -133,6 +183,22 @@
     "Notes_Changed": {
       "reason": {"type": "Notes_Reason", "optional": false},
       "noteId": {"type": "number", "optional": false}
+    },
+    "Notification_Activated_Event": {
+      "id": {"type": "string", "optional": false}
+    },
+    "Notifications_Availability": {
+      "available": {"type": "boolean", "optional": false}
+    },
+    "Notifications_Show_Request": {
+      "title": {"type": "string", "optional": false},
+      "body": {"type": "string", "optional": false},
+      "icon": {"type": "string", "optional": false},
+      "tag": {"type": "string", "optional": false},
+      "silent": {"type": "boolean", "optional": false}
+    },
+    "Notifications_Show_Response": {
+      "id": {"type": "string", "optional": false}
     },
     "Open_Directory_Options": {
       "title": {"type": "string", "optional": false}
@@ -177,6 +243,24 @@
     "Selected_File": {
       "path": {"type": "string", "optional": false},
       "name": {"type": "string", "optional": false}
+    },
+    "Shortcut_Activated_Event": {
+      "id": {"type": "string", "optional": false},
+      "accelerator": {"type": "string", "optional": false}
+    },
+    "Shortcut_Info": {
+      "id": {"type": "string", "optional": false},
+      "accelerator": {"type": "string", "optional": false}
+    },
+    "Shortcuts_List_Response": {
+      "shortcuts": {"type": "Shortcut_Info[]", "optional": false}
+    },
+    "Shortcuts_Register_Request": {
+      "id": {"type": "string", "optional": false},
+      "accelerator": {"type": "string", "optional": false}
+    },
+    "Shortcuts_Unregister_Request": {
+      "id": {"type": "string", "optional": false}
     },
     "Summaries_Response": {
       "notes": {"type": "Note_Summary[]", "optional": false}
@@ -223,6 +307,17 @@
       "title": {"type": "string", "optional": false},
       "body": {"type": "string", "optional": false}
     },
+    "Watch_Id_Request": {
+      "id": {"type": "string", "optional": false}
+    },
+    "Watch_List_Result": {
+      "watchers": {"type": "File_Watcher[]", "optional": false}
+    },
+    "Watch_Start_Request": {
+      "path": {"type": "string", "optional": false},
+      "recursive": {"type": "boolean", "optional": false},
+      "events": {"type": "string[]", "optional": false}
+    },
     "Window_Close_Requested_Event": {
       "windowId": {"type": "string", "optional": false},
       "closeBehavior": {"type": "string", "optional": false}
@@ -258,6 +353,41 @@
     "Window_List_Response": {
       "windows": {"type": "Window_Info[]", "optional": false}
     },
+    "Window_Position": {
+      "x": {"type": "number", "optional": false},
+      "y": {"type": "number", "optional": false}
+    },
+    "Window_Resized_Event": {
+      "windowId": {"type": "string", "optional": false},
+      "width": {"type": "number", "optional": false},
+      "height": {"type": "number", "optional": false}
+    },
+    "Window_Set_Always_On_Top_Request": {
+      "id": {"type": "string", "optional": false},
+      "alwaysOnTop": {"type": "boolean", "optional": false}
+    },
+    "Window_Set_Position_Request": {
+      "id": {"type": "string", "optional": false},
+      "x": {"type": "number", "optional": false},
+      "y": {"type": "number", "optional": false}
+    },
+    "Window_Set_Resizable_Request": {
+      "id": {"type": "string", "optional": false},
+      "resizable": {"type": "boolean", "optional": false}
+    },
+    "Window_Set_Size_Request": {
+      "id": {"type": "string", "optional": false},
+      "width": {"type": "number", "optional": false},
+      "height": {"type": "number", "optional": false}
+    },
+    "Window_Set_Title_Request": {
+      "id": {"type": "string", "optional": false},
+      "title": {"type": "string", "optional": false}
+    },
+    "Window_Size": {
+      "width": {"type": "number", "optional": false},
+      "height": {"type": "number", "optional": false}
+    },
     "Wire_Error": {
       "code": {"type": "string", "optional": false},
       "message": {"type": "string", "optional": false},
@@ -281,7 +411,7 @@
     "Import_Warning_Code": ["Invalid_Entry", "Empty_Note", "Unreadable_File"],
     "Notes_Reason": ["Created", "Updated", "Deleted", "Imported"]
   },
-  "errors": ["APPLICATION_ALREADY_STOPPING", "APPLICATION_EXIT_DENIED", "APPLICATION_NOT_RUNNING", "APPLICATION_STOPPED", "CAPABILITY_DENIED", "CAPABILITY_UNAVAILABLE", "CLIPBOARD_READ_FAILED", "CLIPBOARD_WRITE_FAILED", "DIALOG_FAILED", "DIRECTORY_CREATE_FAILED", "DIRECTORY_READ_FAILED", "DUPLICATE_MENU_ITEM", "INTERNAL_ERROR", "INVALID_MENU", "INVALID_PATH", "INVALID_TASK_REQUEST", "INVALID_TRAY_CONFIG", "INVALID_TRAY_ICON", "INVALID_WINDOW_CONFIG", "INVALID_WINDOW_ROUTE", "MENU_ITEM_NOT_FOUND", "MENU_NOT_FOUND", "MENU_OPERATION_FAILED", "PATH_NOT_ALLOWED", "PATH_NOT_FOUND", "PATH_TRAVERSAL", "PROTOCOL_ERROR", "READ_FAILED", "REMOVE_FAILED", "RUNTIME_SHUTTING_DOWN", "SERIALIZATION_FAILED", "SYMLINK_ESCAPE", "TASK_ALREADY_FINISHED", "TASK_CANCELLED", "TASK_FAILED", "TASK_NOT_FOUND", "TRAY_ALREADY_EXISTS", "TRAY_CREATION_FAILED", "TRAY_NOT_FOUND", "TRAY_OPERATION_FAILED", "TRAY_UNAVAILABLE", "UNKNOWN_CAPABILITY", "UNKNOWN_COMMAND", "UNSUPPORTED_ACCELERATOR", "WINDOW_ALREADY_EXISTS", "WINDOW_CREATION_FAILED", "WINDOW_DESTROYED", "WINDOW_NOT_FOUND", "WINDOW_NOT_READY", "WINDOW_OPERATION_FAILED", "WRITE_FAILED"],
+  "errors": ["APPLICATION_ALREADY_STOPPING", "APPLICATION_EXIT_DENIED", "APPLICATION_NOT_RUNNING", "APPLICATION_STOPPED", "CAPABILITY_DENIED", "CAPABILITY_UNAVAILABLE", "CLIPBOARD_READ_FAILED", "CLIPBOARD_WRITE_FAILED", "DEEP_LINK_SCHEME_DENIED", "DEEP_LINK_UNAVAILABLE", "DIALOG_FAILED", "DIRECTORY_CREATE_FAILED", "DIRECTORY_READ_FAILED", "DRAG_DROP_UNAVAILABLE", "DUPLICATE_MENU_ITEM", "INTERNAL_ERROR", "INVALID_ACCELERATOR", "INVALID_DEEP_LINK", "INVALID_DIALOG_OPTIONS", "INVALID_DROPPED_PATH", "INVALID_MENU", "INVALID_NOTIFICATION", "INVALID_NOTIFICATION_ICON", "INVALID_PATH", "INVALID_TASK_REQUEST", "INVALID_TRAY_CONFIG", "INVALID_TRAY_ICON", "INVALID_URL", "INVALID_WINDOW_CONFIG", "INVALID_WINDOW_GEOMETRY", "INVALID_WINDOW_ROUTE", "MENU_ITEM_NOT_FOUND", "MENU_NOT_FOUND", "MENU_OPERATION_FAILED", "NOTIFICATIONS_UNAVAILABLE", "NOTIFICATION_FAILED", "OPEN_EXTERNAL_FAILED", "PATH_NOT_ALLOWED", "PATH_NOT_FOUND", "PATH_TRAVERSAL", "PROTOCOL_ERROR", "READ_FAILED", "REMOVE_FAILED", "RUNTIME_SHUTTING_DOWN", "SERIALIZATION_FAILED", "SHORTCUT_ALREADY_REGISTERED", "SHORTCUT_CONFLICT", "SHORTCUT_NOT_FOUND", "SHORTCUT_REGISTRATION_FAILED", "SHORTCUT_UNAVAILABLE", "SYMLINK_ESCAPE", "TASK_ALREADY_FINISHED", "TASK_CANCELLED", "TASK_FAILED", "TASK_NOT_FOUND", "TRAY_ALREADY_EXISTS", "TRAY_CREATION_FAILED", "TRAY_NOT_FOUND", "TRAY_OPERATION_FAILED", "TRAY_UNAVAILABLE", "UNKNOWN_CAPABILITY", "UNKNOWN_COMMAND", "UNSUPPORTED_ACCELERATOR", "URL_SCHEME_DENIED", "WATCHER_ALREADY_STOPPED", "WATCHER_CREATION_FAILED", "WATCHER_NOT_FOUND", "WATCH_LIMIT_REACHED", "WATCH_PATH_NOT_ALLOWED", "WINDOW_ALREADY_EXISTS", "WINDOW_CREATION_FAILED", "WINDOW_DESTROYED", "WINDOW_NOT_FOUND", "WINDOW_NOT_READY", "WINDOW_OPERATION_FAILED", "WINDOW_OPERATION_UNAVAILABLE", "WRITE_FAILED"],
   "commands": {
     "notes:create": {"request": "Content_Request", "response": "Note_Response"},
     "notes:delete": {"request": "Id_Request", "response": ""},
@@ -308,6 +438,22 @@
       "implementedBy": "odin",
       "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
     },
+    "clipboard.clear": {
+      "command": "sleipnir:clipboard:clear",
+      "request": "",
+      "response": "",
+      "permission": "clipboard.writeText",
+      "implementedBy": "odin",
+      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+    },
+    "clipboard.hasText": {
+      "command": "sleipnir:clipboard:has-text",
+      "request": "",
+      "response": "Clipboard_Has_Text",
+      "permission": "clipboard.readText",
+      "implementedBy": "odin",
+      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+    },
     "clipboard.readText": {
       "command": "sleipnir:clipboard:read-text",
       "request": "",
@@ -321,6 +467,30 @@
       "request": "Clipboard_Text",
       "response": "",
       "permission": "clipboard.writeText",
+      "implementedBy": "odin",
+      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+    },
+    "deepLinks.getInitial": {
+      "command": "sleipnir:deep-links:get-initial",
+      "request": "",
+      "response": "Deep_Link_Initial",
+      "permission": "deepLinks.read",
+      "implementedBy": "odin",
+      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+    },
+    "dialog.confirm": {
+      "command": "sleipnir:dialog:confirm",
+      "request": "Confirm_Dialog_Options",
+      "response": "Confirm_Result",
+      "permission": "dialog.confirm",
+      "implementedBy": "odin",
+      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+    },
+    "dialog.message": {
+      "command": "sleipnir:dialog:message",
+      "request": "Message_Dialog_Options",
+      "response": "",
+      "permission": "dialog.message",
       "implementedBy": "odin",
       "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
     },
@@ -412,6 +582,38 @@
       "implementedBy": "odin",
       "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
     },
+    "fs.watch.get": {
+      "command": "sleipnir:fs:watch:get",
+      "request": "Watch_Id_Request",
+      "response": "File_Watcher",
+      "permission": "filesystem.watch",
+      "implementedBy": "odin",
+      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+    },
+    "fs.watch.list": {
+      "command": "sleipnir:fs:watch:list",
+      "request": "",
+      "response": "Watch_List_Result",
+      "permission": "filesystem.watch",
+      "implementedBy": "odin",
+      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+    },
+    "fs.watch.start": {
+      "command": "sleipnir:fs:watch:start",
+      "request": "Watch_Start_Request",
+      "response": "File_Watcher",
+      "permission": "filesystem.watch",
+      "implementedBy": "odin",
+      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+    },
+    "fs.watch.stop": {
+      "command": "sleipnir:fs:watch:stop",
+      "request": "Watch_Id_Request",
+      "response": "",
+      "permission": "filesystem.watch",
+      "implementedBy": "odin",
+      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+    },
     "fs.writeBytes": {
       "command": "sleipnir:fs:write-bytes",
       "request": "Write_Bytes_Request",
@@ -465,6 +667,46 @@
       "request": "Menu_Set_Window_Request",
       "response": "",
       "permission": "menu.manage",
+      "implementedBy": "odin",
+      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+    },
+    "notifications.isAvailable": {
+      "command": "sleipnir:notifications:is-available",
+      "request": "",
+      "response": "Notifications_Availability",
+      "permission": "notifications.show",
+      "implementedBy": "odin",
+      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+    },
+    "notifications.show": {
+      "command": "sleipnir:notifications:show",
+      "request": "Notifications_Show_Request",
+      "response": "Notifications_Show_Response",
+      "permission": "notifications.show",
+      "implementedBy": "odin",
+      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+    },
+    "shortcuts.list": {
+      "command": "sleipnir:shortcuts:list",
+      "request": "",
+      "response": "Shortcuts_List_Response",
+      "permission": "shortcuts.read",
+      "implementedBy": "odin",
+      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+    },
+    "shortcuts.register": {
+      "command": "sleipnir:shortcuts:register",
+      "request": "Shortcuts_Register_Request",
+      "response": "Shortcut_Info",
+      "permission": "shortcuts.manage",
+      "implementedBy": "odin",
+      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+    },
+    "shortcuts.unregister": {
+      "command": "sleipnir:shortcuts:unregister",
+      "request": "Shortcuts_Unregister_Request",
+      "response": "",
+      "permission": "shortcuts.manage",
       "implementedBy": "odin",
       "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
     },
@@ -556,6 +798,22 @@
       "implementedBy": "odin",
       "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
     },
+    "window.getPosition": {
+      "command": "sleipnir:window:get-position",
+      "request": "Window_Id_Request",
+      "response": "Window_Position",
+      "permission": "window.read",
+      "implementedBy": "odin",
+      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+    },
+    "window.getSize": {
+      "command": "sleipnir:window:get-size",
+      "request": "Window_Id_Request",
+      "response": "Window_Size",
+      "permission": "window.read",
+      "implementedBy": "odin",
+      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+    },
     "window.hide": {
       "command": "sleipnir:window:hide",
       "request": "Window_Id_Request",
@@ -569,6 +827,70 @@
       "request": "",
       "response": "Window_List_Response",
       "permission": "window.read",
+      "implementedBy": "odin",
+      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+    },
+    "window.maximize": {
+      "command": "sleipnir:window:maximize",
+      "request": "Window_Id_Request",
+      "response": "",
+      "permission": "window.manage",
+      "implementedBy": "odin",
+      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+    },
+    "window.minimize": {
+      "command": "sleipnir:window:minimize",
+      "request": "Window_Id_Request",
+      "response": "",
+      "permission": "window.manage",
+      "implementedBy": "odin",
+      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+    },
+    "window.restore": {
+      "command": "sleipnir:window:restore",
+      "request": "Window_Id_Request",
+      "response": "",
+      "permission": "window.manage",
+      "implementedBy": "odin",
+      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+    },
+    "window.setAlwaysOnTop": {
+      "command": "sleipnir:window:set-always-on-top",
+      "request": "Window_Set_Always_On_Top_Request",
+      "response": "",
+      "permission": "window.manage",
+      "implementedBy": "odin",
+      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+    },
+    "window.setPosition": {
+      "command": "sleipnir:window:set-position",
+      "request": "Window_Set_Position_Request",
+      "response": "",
+      "permission": "window.manage",
+      "implementedBy": "odin",
+      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+    },
+    "window.setResizable": {
+      "command": "sleipnir:window:set-resizable",
+      "request": "Window_Set_Resizable_Request",
+      "response": "",
+      "permission": "window.manage",
+      "implementedBy": "odin",
+      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+    },
+    "window.setSize": {
+      "command": "sleipnir:window:set-size",
+      "request": "Window_Set_Size_Request",
+      "response": "",
+      "permission": "window.manage",
+      "implementedBy": "odin",
+      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+    },
+    "window.setTitle": {
+      "command": "sleipnir:window:set-title",
+      "request": "Window_Set_Title_Request",
+      "response": "",
+      "permission": "window.manage",
       "implementedBy": "odin",
       "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
     },
@@ -587,7 +909,14 @@
     "sleipnir:application:starting": {"payload": "", "scope": "runtime"},
     "sleipnir:application:stopped": {"payload": "Application_Exit_Event", "scope": "runtime"},
     "sleipnir:application:stopping": {"payload": "Application_Exit_Event", "scope": "runtime"},
+    "sleipnir:deep-links:opened": {"payload": "Deep_Link", "scope": "runtime"},
+    "sleipnir:drag-drop:dropped": {"payload": "Files_Dropped_Event", "scope": "runtime"},
+    "sleipnir:drag-drop:entered": {"payload": "Drag_Drop_Event", "scope": "runtime"},
+    "sleipnir:drag-drop:left": {"payload": "Drag_Drop_Event", "scope": "runtime"},
+    "sleipnir:fs:watch:event": {"payload": "File_Watch_Event", "scope": "runtime"},
     "sleipnir:menu:activated": {"payload": "Menu_Activated_Event", "scope": "runtime"},
+    "sleipnir:notifications:activated": {"payload": "Notification_Activated_Event", "scope": "runtime"},
+    "sleipnir:shortcuts:activated": {"payload": "Shortcut_Activated_Event", "scope": "runtime"},
     "sleipnir:task:cancelled": {"payload": "Task_Info", "scope": "runtime"},
     "sleipnir:task:completed": {"payload": "Task_Completed_Event", "scope": "runtime"},
     "sleipnir:task:failed": {"payload": "Task_Failed_Event", "scope": "runtime"},
@@ -599,24 +928,40 @@
     "sleipnir:window:destroyed": {"payload": "Window_Event", "scope": "runtime"},
     "sleipnir:window:focused": {"payload": "Window_Event", "scope": "runtime"},
     "sleipnir:window:hidden": {"payload": "Window_Event", "scope": "runtime"},
+    "sleipnir:window:maximized": {"payload": "Window_Event", "scope": "runtime"},
+    "sleipnir:window:minimized": {"payload": "Window_Event", "scope": "runtime"},
     "sleipnir:window:ready": {"payload": "Window_Event", "scope": "runtime"},
+    "sleipnir:window:resized": {"payload": "Window_Resized_Event", "scope": "runtime"},
+    "sleipnir:window:restored": {"payload": "Window_Event", "scope": "runtime"},
     "sleipnir:window:shown": {"payload": "Window_Event", "scope": "runtime"}
   },
   "tasks": {
     "notes:import": {"request": "Import_Request", "result": "Import_Report", "events": ["sleipnir:task:started", "sleipnir:task:progress", "sleipnir:task:completed", "sleipnir:task:failed", "sleipnir:task:cancelled"]}
   },
-  "permissions": ["application.exit", "application.read", "clipboard.readText", "clipboard.writeText", "dialog.open", "dialog.save", "filesystem.authorize", "filesystem.read", "filesystem.write", "menu.manage", "tray.manage", "tray.read", "window.create", "window.manage", "window.read"],
+  "permissions": ["application.exit", "application.read", "clipboard.readText", "clipboard.writeText", "deepLinks.read", "dialog.confirm", "dialog.message", "dialog.open", "dialog.save", "filesystem.authorize", "filesystem.read", "filesystem.watch", "filesystem.write", "menu.manage", "notifications.show", "shortcuts.manage", "shortcuts.read", "tray.manage", "tray.read", "window.create", "window.manage", "window.read"],
   "grants": {
     "clipboard.readText": false,
     "clipboard.writeText": true,
+    "deepLinks.read": false,
+    "dialog.confirm": false,
+    "dialog.message": false,
     "dialog.open": true,
     "dialog.save": true,
+    "dragDrop.files": false,
     "filesystem.read": true,
-    "filesystem.write": true
+    "filesystem.watch": false,
+    "filesystem.write": true,
+    "notifications.show": false,
+    "paths.read": false,
+    "shell.openExternal": false,
+    "shortcuts.manage": false,
+    "shortcuts.read": false
   },
   "filesystemScopes": [
     {"root": "$USER_SELECTED", "mode": "read"},
     {"root": "$USER_SELECTED", "mode": "write"}
   ],
+  "urlSchemes": [],
+  "deepLinkSchemes": [],
   "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
 }

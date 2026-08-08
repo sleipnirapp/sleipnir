@@ -62,6 +62,7 @@ foreign gtk {
 	gtk_widget_get_clipboard :: proc(widget: rawptr, selection: rawptr) -> rawptr ---
 	gtk_clipboard_set_text :: proc(clipboard: rawptr, text: cstring, len: c.int) ---
 	gtk_clipboard_wait_for_text :: proc(clipboard: rawptr) -> cstring ---
+	gtk_clipboard_wait_is_text_available :: proc(clipboard: rawptr) -> c.int ---
 }
 
 @(default_calling_convention = "c")
@@ -103,6 +104,21 @@ read_text :: proc(window: rawptr) -> Read_Result {
 	text := strings.clone(string(raw))
 	g_free(rawptr(raw))
 	return {ok = true, text = text}
+}
+
+// Report whether the system clipboard currently holds text, WITHOUT reading it.
+// gtk_clipboard_wait_is_text_available inspects the offered targets for a text
+// target, so it answers the presence question without ever copying the contents
+// (the privacy distinction from read_text). Two bits are returned: `ok` is false
+// only when the clipboard cannot be reached (nil/invalid window); when ok is true,
+// `present` is whether text is available. Like read_text this may briefly spin a
+// nested GTK loop to receive the TARGETS reply, so it is UI-thread-only.
+has_text :: proc(window: rawptr) -> (present: bool, ok: bool) {
+	clip := clipboard_for(window)
+	if clip == nil {
+		return false, false
+	}
+	return gtk_clipboard_wait_is_text_available(clip) != 0, true
 }
 
 // Clear the system clipboard by setting it to empty text. On X11 / Wayland an

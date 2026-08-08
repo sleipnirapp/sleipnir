@@ -107,6 +107,9 @@ register :: proc(app: ^runtime.App) {
 	runtime.capability(app, "sleipnir:fs:remove-file", PERM_WRITE, LINUX_TESTED, remove_file_capability)
 	runtime.capability(app, "sleipnir:fs:authorize-path", PERM_AUTHORIZE, LINUX_TESTED, authorize_path_capability)
 	runtime.capability(app, "sleipnir:fs:revoke-path", PERM_AUTHORIZE, LINUX_TESTED, revoke_path_capability)
+	// Filesystem watchers (0.5.0 ticket 12): the nested sleipnir.fs.watch.* commands, gated by
+	// filesystem.watch. Registered here so they join the fs namespace and the deny-by-default gate.
+	register_watch_capabilities(app)
 }
 
 // --- Public operations (also callable from a trusted task body) ---------------

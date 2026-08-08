@@ -144,6 +144,67 @@ App :: struct {
 	// a global; two Apps never share one. See tray.odin.
 	tray:                  ^Tray,
 	tray_mutex:            sync.Mutex,
+	// Application-scoped global shortcuts (0.5.0 ticket 10, prompt §4/§16). The application-owned,
+	// mutex-guarded set of registered shortcuts — never a global; two Apps never share it. Keyed by
+	// the stable application-scoped id. `shortcut_backend` is the injectable platform seam (a struct of
+	// proc pointers): production wires the XDG GlobalShortcuts portal (spike 04) at create()/run(), and
+	// headless tests inject a fake that records binds and returns an effective trigger, so the whole
+	// registry — register/unregister/list/conflict/activation/shutdown — is testable without a display.
+	// `shortcut_session` is the opaque native portal session the real backend opens at run() startup
+	// (nil headless and where no portal backend / matching .desktop is present, which is honest
+	// SHORTCUT_UNAVAILABLE). See shortcuts.odin.
+	shortcuts:             map[string]^Shortcut,
+	shortcut_mutex:        sync.Mutex,
+	shortcut_backend:      Shortcut_Backend,
+	shortcut_session:      webview.Shortcut_Session,
+	// Application desktop notifications (0.5.0 ticket 09, prompt §3/§16). The application-owned,
+	// mutex-guarded notification registry — never a global; two Apps never share it. `notification_seq`
+	// mints stable ids that are never reused for the runtime's lifetime; `notification_by_server` maps the
+	// daemon's server id back to the stable id (for the activation/closed signals); `notification_tags`
+	// maps a tag to its current server id (so a repeated tag updates in place); `notification_icons`
+	// dedupes materialised embedded-asset icon temp files (removed at teardown). `notification_backend` is
+	// the injectable platform seam (production wires the freedesktop Notifications D-Bus daemon at
+	// create()/run(); headless tests inject a fake). `notification_session` is the opaque native session
+	// the real backend opens at run() startup (nil headless / where no daemon runs — honest
+	// NOTIFICATIONS_UNAVAILABLE). See notifications.odin.
+	notification_by_server: map[u32]string,
+	notification_tags:     map[string]u32,
+	notification_icons:    map[string]string,
+	notification_seq:      int,
+	notification_mutex:    sync.Mutex,
+	notification_backend:  Notification_Backend,
+	notification_session:  webview.Notification_Session,
+	// File drag-and-drop backend (0.5.0 ticket 11, prompt §5). The injectable platform seam that installs a
+	// window's native drag-dest (production wires the GTK drag-dest, spike 05; headless tests inject a
+	// fake). Drag-drop holds NO application-owned registry — a dropped path becomes an fs_auth grant (below,
+	// revoked at shutdown by fs_auth_revoke_all) and the native drag-dest dies with its window's widget, so
+	// there is no map, no mutex, and no shutdown hook (spike 05). See dragdrop.odin.
+	drag_backend:          Drag_Backend,
+	// Application filesystem watchers (0.5.0 ticket 12, prompt §8/§16). The application-owned,
+	// mutex-guarded watcher registry — never a global; two Apps never share it. Keyed by the stable
+	// application-scoped id (`watch-<n>`, minted monotonically from `watch_seq` and never reused, so a
+	// stopped id can be told apart from one that never existed). Watchers belong to the APPLICATION, not
+	// a window, and every one is stopped during the deterministic shutdown sequence — there are no
+	// persistent watchers (prompt §8). `watch_backend` is the injectable platform seam (production wires
+	// the inotify backend, which runs a single background reader thread that emits change events through
+	// the thread-safe event channel; headless tests inject a fake that records start/stop). `watch_session`
+	// is the opaque inotify session the real backend lazily opens on the first watcher (nil headless and
+	// until then). See watch.odin / watch_inotify.odin.
+	watchers:              map[string]^Watcher,
+	watch_mutex:           sync.Mutex,
+	watch_seq:             int,
+	watch_backend:         Watch_Backend,
+	watch_session:         ^Watch_Session,
+	// Deep-link launch link (0.5.0 ticket 13, prompt §7). The single deep link the app was launched with,
+	// captured once from argv at run() startup (deeplink_capture_initial) and read-only thereafter, so it
+	// needs no lock — like the immutable command/event registries (AGENTS.md's locking rule). None until a
+	// valid, configured deep link is seen on the launch command line; getInitial reads it, and later links
+	// arrive as the sleipnir:deep-links:opened event instead. Its two strings are app-owned (cloned into
+	// app.allocator) and freed in free_app_memory. Deep-link reception owns NO other resource: there is no
+	// thread, session, or registry — refusing links during shutdown is the existing `>= .Stopping` state
+	// guard (accept_deep_link), so deep links add NO shutdown step (like drag-drop, ticket 11). See
+	// deeplinks.odin.
+	initial_deep_link:     Maybe(Deep_Link),
 	// Temporary user-selected filesystem authorizations (ticket S5). A synchronized,
 	// never-persisted store of grants minted by sleipnir:fs:authorize-path and
 	// consulted by the filesystem capability's containment check. Kept separate from
@@ -206,6 +267,31 @@ create :: proc(config: App_Config) -> (app: ^App, err: Error) {
 	app.windows = make(map[string]^Window, allocator)
 	app.menus = make(map[string]^Installed_Menu, allocator)
 	app.fs_auth = make(map[string]Fs_Auth_Entry, allocator)
+	app.shortcuts = make(map[string]^Shortcut, allocator)
+	// Wire the production global-shortcut backend — the XDG GlobalShortcuts portal (spike 04). It stays
+	// dormant (available() false) until run() startup opens its portal session (shortcut_mount_native);
+	// in the headless generate build and where no portal/.desktop is present the session stays nil, so
+	// availability degrades honestly. Headless unit tests bypass create() and inject their own fake
+	// backend, so this real backend never runs there.
+	app.shortcut_backend = portal_shortcut_backend(app)
+	app.notification_by_server = make(map[u32]string, app.allocator)
+	app.notification_tags = make(map[string]u32, app.allocator)
+	app.notification_icons = make(map[string]string, app.allocator)
+	// Wire the production notification backend — the freedesktop Notifications D-Bus daemon (ticket 09).
+	// Like the shortcut backend it stays dormant (available() false) until run() startup opens its session
+	// (notification_mount_native); in the headless generate build and where no daemon runs the session
+	// stays nil, so availability degrades honestly. Headless unit tests inject their own fake backend.
+	app.notification_backend = notification_backend_production(app)
+	// Wire the production drag-drop backend — the native GTK drag-dest (ticket 11, spike 05). Installed per
+	// window at wire_window when the build granted dragDrop.files; a no-op otherwise. Headless unit tests
+	// inject their own fake backend, so this real backend never runs there.
+	app.drag_backend = webview_drag_backend()
+	app.watchers = make(map[string]^Watcher, allocator)
+	// Wire the production filesystem-watch backend — inotify (ticket 12). Like the shortcut/notification
+	// backends it is dormant until the first watcher opens the inotify session lazily; in the headless
+	// generate build the session stays nil and no worker thread is spawned. Headless unit tests inject
+	// their own fake backend, so this real backend never runs there.
+	app.watch_backend = inotify_watch_backend(app)
 	// The caller-owned state pointer is carried verbatim (F3): never copied or freed.
 	app.user_state = config.state
 	// Copy the compiled-in capability grants (X1). The `generated` package holds them
@@ -329,6 +415,21 @@ run :: proc(app: ^App) -> Error {
 	// static tray was declared; where no StatusNotifier host runs it degrades honestly (no fake tray),
 	// so this never blocks the loop from starting.
 	tray_mount_native(app)
+	// Open the global-shortcut portal session now the app is Running and GTK is up (0.5.0 ticket 10).
+	// A no-op in the headless generate build; where no portal backend or matching .desktop is present
+	// it degrades honestly (session stays nil, later registrations return SHORTCUT_UNAVAILABLE), so it
+	// never blocks the loop from starting.
+	shortcut_mount_native(app)
+	// Open the notification session now the app is Running and GTK is up (0.5.0 ticket 09). A no-op in the
+	// headless generate build; where no notification daemon runs it degrades honestly (session stays nil,
+	// later shows return NOTIFICATIONS_UNAVAILABLE), so it never blocks the loop from starting.
+	notification_mount_native(app)
+	// Capture the deep link the app was launched with, if any (0.5.0 ticket 13). The OS launches a scheme
+	// handler as `<binary> <url>`, so this scans os.args for the first argument whose scheme is configured
+	// and records it for getInitial. A normal launch carries no deep-link argument and this is a silent
+	// no-op. It is the only OS adapter this release; later links (0.7.0 packaging) call accept_deep_link
+	// the same way. No native call, so it degrades to nothing where no link is present.
+	deeplink_capture_initial(app, os.args[1:])
 	// Enter the event loop. A normal app runs the main window's loop; a windowless app runs a bare
 	// GTK loop with no window (0.4.0 ticket 17). Both iterate the same global default GMainContext,
 	// so a window created later is serviced by whichever loop is running.
@@ -417,12 +518,37 @@ free_app_memory :: proc(app: ^App) {
 	// static tray was installed at create() but never mounted (its handle is nil, so only Odin memory
 	// is freed). No-ops on the second call (app.tray is nil).
 	tray_registry_free(app)
+	// Free the global-shortcut registry (0.5.0 ticket 10). shutdown_shortcuts already unbound every
+	// shortcut and closed the portal session in the run() path; this covers the no-run() teardown,
+	// where the session was never opened (nil). No-ops on the second call (the map is emptied).
+	shortcut_registry_free(app)
+	// Free the notification registry (0.5.0 ticket 09). shutdown_notifications already closed the native
+	// session in the run() path; this covers the no-run() teardown, where the session was never opened
+	// (nil). No-ops on the second call (the maps are emptied).
+	notification_registry_free(app)
+	// Free the filesystem-watch registry (0.5.0 ticket 12). shutdown_watchers already stopped every
+	// watcher and joined the inotify worker in the run() path; this covers the no-run() teardown, where
+	// the session was never opened (nil). No-ops on the second call (the map is emptied).
+	watch_registry_free(app)
+	// Free the captured deep-link launch link (0.5.0 ticket 13). Its two strings are app-owned; deep links
+	// own no other resource (no thread/session/registry — nothing for the shutdown sequence to stop), so
+	// this is the whole of their teardown. No-ops when no launch link was captured (the Maybe is nil).
+	if link, has := app.initial_deep_link.?; has {
+		delete(link.url, app.allocator)
+		delete(link.scheme, app.allocator)
+		app.initial_deep_link = nil
+	}
 	// Free every remaining temporary authorization (shutdown already revoked them in
 	// the run() path; this covers the no-run() teardown) and the store map.
 	fs_auth_free(app)
 	delete(app.commands)
 	delete(app.capabilities)
 	delete(app.events)
+	delete(app.shortcuts)
+	delete(app.notification_by_server)
+	delete(app.notification_tags)
+	delete(app.notification_icons)
+	delete(app.watchers)
 	// Free every task record (workers are already joined by shutdown_tasks) and the
 	// two task maps. Safe to call even if run() was never entered.
 	free_task_records(app)

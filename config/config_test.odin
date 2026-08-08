@@ -208,7 +208,7 @@ CAPS_CONFIG :: `{
     "linkLibraries": ["gtk+-3.0", "sqlite3"]
   },
   "capabilities": {
-    "dialog": { "open": true, "save": true },
+    "dialog": { "open": true, "save": true, "message": true, "confirm": true },
     "clipboard": { "writeText": true },
     "filesystem": { "read": ["$USER_SELECTED"], "write": ["$USER_SELECTED"] }
   }
@@ -226,6 +226,8 @@ capabilities_and_link_libraries_load :: proc(t: ^testing.T) {
 
 	testing.expect_value(t, c.capabilities.dialog_open, true)
 	testing.expect_value(t, c.capabilities.dialog_save, true)
+	testing.expect_value(t, c.capabilities.dialog_message, true)
+	testing.expect_value(t, c.capabilities.dialog_confirm, true)
 	testing.expect_value(t, c.capabilities.clipboard_read, false)
 	testing.expect_value(t, c.capabilities.clipboard_write, true)
 	testing.expect_value(t, len(c.capabilities.fs_read), 1)
@@ -239,6 +241,8 @@ absent_capabilities_deny_all :: proc(t: ^testing.T) {
 	defer config_destroy(&c)
 	testing.expect_value(t, e.kind, Error_Kind.None)
 	testing.expect_value(t, c.capabilities.dialog_open, false)
+	testing.expect_value(t, c.capabilities.dialog_message, false)
+	testing.expect_value(t, c.capabilities.dialog_confirm, false)
 	testing.expect_value(t, len(c.capabilities.fs_read), 0)
 	testing.expect_value(t, len(c.build.link_libraries), 0)
 }
@@ -275,6 +279,163 @@ window_and_application_capabilities_load :: proc(t: ^testing.T) {
 	testing.expect_value(t, c.capabilities.window_create, true)
 	testing.expect_value(t, c.capabilities.application_read, false)
 	testing.expect_value(t, c.capabilities.application_exit, true)
+}
+
+// The shortcuts permission group loads into its two bool grants (0.5.0 ticket 10, §4). Deny-by-default,
+// independent axes, and an unknown field under the group is surfaced.
+@(test)
+shortcut_capabilities_load :: proc(t: ^testing.T) {
+	src := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": {
+    "shortcuts": { "manage": true }
+  }
+}`
+	c, e := load_bytes(transmute([]u8)string(src), "/project", "test.json")
+	defer config_destroy(&c)
+	testing.expect_value(t, e.kind, Error_Kind.None)
+	testing.expect_value(t, c.capabilities.shortcuts_manage, true)
+	testing.expect_value(t, c.capabilities.shortcuts_read, false) // independent of manage
+
+	bad := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": { "shortcuts": { "toggle": true } }
+}`
+	c2, e2 := load_bytes(transmute([]u8)string(bad), "/project", "test.json")
+	defer config_destroy(&c2)
+	testing.expect_value(t, e2.kind, Error_Kind.Unknown_Field)
+	testing.expect_value(t, e2.path, "capabilities.shortcuts.toggle")
+}
+
+// The paths permission group loads into its single bool grant (0.5.0 ticket 08, §11). Deny-by-default,
+// and an unknown field under the group is surfaced.
+@(test)
+paths_capabilities_load :: proc(t: ^testing.T) {
+	src := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": {
+    "paths": { "read": true }
+  }
+}`
+	c, e := load_bytes(transmute([]u8)string(src), "/project", "test.json")
+	defer config_destroy(&c)
+	testing.expect_value(t, e.kind, Error_Kind.None)
+	testing.expect_value(t, c.capabilities.paths_read, true)
+
+	// Absent group ⇒ deny-by-default.
+	none := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": {}
+}`
+	c2, e2 := load_bytes(transmute([]u8)string(none), "/project", "test.json")
+	defer config_destroy(&c2)
+	testing.expect_value(t, e2.kind, Error_Kind.None)
+	testing.expect_value(t, c2.capabilities.paths_read, false)
+
+	// An unknown field under the group fails validation (permissions are a closed set).
+	bad := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": { "paths": { "write": true } }
+}`
+	c3, e3 := load_bytes(transmute([]u8)string(bad), "/project", "test.json")
+	defer config_destroy(&c3)
+	testing.expect_value(t, e3.kind, Error_Kind.Unknown_Field)
+	testing.expect_value(t, e3.path, "capabilities.paths.write")
+}
+
+// The drag-drop permission group loads into its single bool grant (0.5.0 ticket 11, §5). Deny-by-default,
+// and an unknown field under the group is surfaced (dragDrop.text is deferred, so only `files` is valid).
+@(test)
+dragdrop_capabilities_load :: proc(t: ^testing.T) {
+	src := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": {
+    "dragDrop": { "files": true }
+  }
+}`
+	c, e := load_bytes(transmute([]u8)string(src), "/project", "test.json")
+	defer config_destroy(&c)
+	testing.expect_value(t, e.kind, Error_Kind.None)
+	testing.expect_value(t, c.capabilities.drag_drop_files, true)
+
+	// Absent group ⇒ deny-by-default.
+	none := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": {}
+}`
+	c2, e2 := load_bytes(transmute([]u8)string(none), "/project", "test.json")
+	defer config_destroy(&c2)
+	testing.expect_value(t, e2.kind, Error_Kind.None)
+	testing.expect_value(t, c2.capabilities.drag_drop_files, false)
+
+	// dragDrop.text is deferred this release, so it is not a known field — it fails validation.
+	bad := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": { "dragDrop": { "text": true } }
+}`
+	c3, e3 := load_bytes(transmute([]u8)string(bad), "/project", "test.json")
+	defer config_destroy(&c3)
+	testing.expect_value(t, e3.kind, Error_Kind.Unknown_Field)
+	testing.expect_value(t, e3.path, "capabilities.dragDrop.text")
+}
+
+// The deep-link permission group loads its scheme list (0.5.0 ticket 13, §7). The schemes ARE the grant;
+// an unknown field under the group is surfaced, and a malformed scheme fails validation.
+@(test)
+deeplinks_capabilities_load :: proc(t: ^testing.T) {
+	src := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": {
+    "deepLinks": { "schemes": ["myapp", "myapp-beta"] }
+  }
+}`
+	c, e := load_bytes(transmute([]u8)string(src), "/project", "test.json")
+	defer config_destroy(&c)
+	testing.expect_value(t, e.kind, Error_Kind.None)
+	testing.expect_value(t, len(c.capabilities.deep_link_schemes), 2)
+	testing.expect_value(t, c.capabilities.deep_link_schemes[0], "myapp")
+
+	// Absent group ⇒ deny-by-default (no schemes).
+	none := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": {}
+}`
+	c2, e2 := load_bytes(transmute([]u8)string(none), "/project", "test.json")
+	defer config_destroy(&c2)
+	testing.expect_value(t, e2.kind, Error_Kind.None)
+	testing.expect_value(t, len(c2.capabilities.deep_link_schemes), 0)
+
+	// An unknown field under deepLinks fails validation.
+	bad := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": { "deepLinks": { "scheme": "myapp" } }
+}`
+	c3, e3 := load_bytes(transmute([]u8)string(bad), "/project", "test.json")
+	defer config_destroy(&c3)
+	testing.expect_value(t, e3.kind, Error_Kind.Unknown_Field)
+	testing.expect_value(t, e3.path, "capabilities.deepLinks.scheme")
+
+	// A malformed scheme (a leading digit) fails validation, reusing the shell scheme check.
+	bad2 := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": { "deepLinks": { "schemes": ["1bad"] } }
+}`
+	c4, e4 := load_bytes(transmute([]u8)string(bad2), "/project", "test.json")
+	defer config_destroy(&c4)
+	testing.expect_value(t, e4.kind, Error_Kind.Wrong_Type)
+	testing.expect_value(t, e4.path, "capabilities.deepLinks.schemes")
 }
 
 // An unknown field under the window group fails validation — permissions are a closed set, not a
@@ -400,4 +561,78 @@ malformed_filesystem_scope_is_rejected :: proc(t: ^testing.T) {
 	defer config_destroy(&c)
 	testing.expect_value(t, e.kind, Error_Kind.Wrong_Type)
 	testing.expect_value(t, e.path, "capabilities.filesystem.read")
+}
+
+// --- shell.openExternal capability (0.5.0 ticket 07, prompt §6/§13) ------------
+
+// A declared openExternal grants the capability; its schemes load as the additional allowed set.
+@(test)
+shell_open_external_loads_with_schemes :: proc(t: ^testing.T) {
+	src := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": { "shell": { "openExternal": { "schemes": ["tel", "https"] } } }
+}`
+	c, e := load_bytes(transmute([]u8)string(src), "/project", "test.json")
+	defer config_destroy(&c)
+	testing.expect_value(t, e.kind, Error_Kind.None)
+	testing.expect_value(t, c.capabilities.shell_open_external, true)
+	testing.expect_value(t, len(c.capabilities.url_schemes), 2)
+	testing.expect_value(t, c.capabilities.url_schemes[0], "tel")
+	testing.expect_value(t, c.capabilities.url_schemes[1], "https")
+}
+
+// openExternal with no schemes still grants the capability (defaults-only allowlist at runtime).
+@(test)
+shell_open_external_without_schemes_grants :: proc(t: ^testing.T) {
+	src := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": { "shell": { "openExternal": {} } }
+}`
+	c, e := load_bytes(transmute([]u8)string(src), "/project", "test.json")
+	defer config_destroy(&c)
+	testing.expect_value(t, e.kind, Error_Kind.None)
+	testing.expect_value(t, c.capabilities.shell_open_external, true)
+	testing.expect_value(t, len(c.capabilities.url_schemes), 0)
+}
+
+// `shell` declared without openExternal grants nothing (deny-by-default).
+@(test)
+shell_without_open_external_denies :: proc(t: ^testing.T) {
+	src := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": { "shell": {} }
+}`
+	c, e := load_bytes(transmute([]u8)string(src), "/project", "test.json")
+	defer config_destroy(&c)
+	testing.expect_value(t, e.kind, Error_Kind.None)
+	testing.expect_value(t, c.capabilities.shell_open_external, false)
+}
+
+@(test)
+shell_unknown_field_is_rejected :: proc(t: ^testing.T) {
+	bad := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": { "shell": { "openExternal": { "allowAll": true } } }
+}`
+	c, e := load_bytes(transmute([]u8)string(bad), "/project", "test.json")
+	defer config_destroy(&c)
+	testing.expect_value(t, e.kind, Error_Kind.Unknown_Field)
+	testing.expect_value(t, e.path, "capabilities.shell.openExternal.allowAll")
+}
+
+@(test)
+shell_malformed_scheme_is_rejected :: proc(t: ^testing.T) {
+	bad := `{
+  "productName": "X", "identifier": "x",
+  "build": { "devUrl": "http://x", "frontendDist": "./d", "odinEntry": "./e" },
+  "capabilities": { "shell": { "openExternal": { "schemes": ["ht tp"] } } }
+}`
+	c, e := load_bytes(transmute([]u8)string(bad), "/project", "test.json")
+	defer config_destroy(&c)
+	testing.expect_value(t, e.kind, Error_Kind.Wrong_Type)
+	testing.expect_value(t, e.path, "capabilities.shell.openExternal.schemes")
 }

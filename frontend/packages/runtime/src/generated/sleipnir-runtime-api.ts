@@ -13,6 +13,12 @@ export const application = {
 };
 
 export const clipboard = {
+  clear(): Promise<void> {
+    return invoke("sleipnir:clipboard:clear");
+  },
+  hasText(): Promise<t.Clipboard_Has_Text> {
+    return invoke("sleipnir:clipboard:has-text");
+  },
   readText(): Promise<t.Clipboard_Text> {
     return invoke("sleipnir:clipboard:read-text");
   },
@@ -21,7 +27,19 @@ export const clipboard = {
   },
 };
 
+export const deepLinks = {
+  getInitial(): Promise<t.Deep_Link_Initial> {
+    return invoke("sleipnir:deep-links:get-initial");
+  },
+};
+
 export const dialog = {
+  confirm(request: t.Confirm_Dialog_Options): Promise<t.Confirm_Result> {
+    return invoke("sleipnir:dialog:confirm", request);
+  },
+  message(request: t.Message_Dialog_Options): Promise<void> {
+    return invoke("sleipnir:dialog:message", request);
+  },
   openDirectory(request: t.Open_Directory_Options): Promise<t.Open_Directory_Result> {
     return invoke("sleipnir:dialog:open-directory", request);
   },
@@ -64,6 +82,20 @@ export const fs = {
   writeText(request: t.Write_Text_Request): Promise<void> {
     return invoke("sleipnir:fs:write-text", request);
   },
+  watch: {
+    get(request: t.Watch_Id_Request): Promise<t.File_Watcher> {
+    return invoke("sleipnir:fs:watch:get", request);
+  },
+    list(): Promise<t.Watch_List_Result> {
+    return invoke("sleipnir:fs:watch:list");
+  },
+    start(request: t.Watch_Start_Request): Promise<t.File_Watcher> {
+    return invoke("sleipnir:fs:watch:start", request);
+  },
+    stop(request: t.Watch_Id_Request): Promise<void> {
+    return invoke("sleipnir:fs:watch:stop", request);
+  },
+  },
 };
 
 export const menu = {
@@ -81,6 +113,39 @@ export const menu = {
   },
   setWindow(request: t.Menu_Set_Window_Request): Promise<void> {
     return invoke("sleipnir:menu:set-window", request);
+  },
+};
+
+export const notifications = {
+  isAvailable(): Promise<t.Notifications_Availability> {
+    return invoke("sleipnir:notifications:is-available");
+  },
+  show(request: t.Notifications_Show_Request): Promise<t.Notifications_Show_Response> {
+    return invoke("sleipnir:notifications:show", request);
+  },
+};
+
+export const paths = {
+  getApplicationDirectories(): Promise<t.Application_Directories> {
+    return invoke("sleipnir:paths:get-application-directories");
+  },
+};
+
+export const shell = {
+  openExternal(request: t.Open_External_Request): Promise<void> {
+    return invoke("sleipnir:shell:open-external", request);
+  },
+};
+
+export const shortcuts = {
+  list(): Promise<t.Shortcuts_List_Response> {
+    return invoke("sleipnir:shortcuts:list");
+  },
+  register(request: t.Shortcuts_Register_Request): Promise<t.Shortcut_Info> {
+    return invoke("sleipnir:shortcuts:register", request);
+  },
+  unregister(request: t.Shortcuts_Unregister_Request): Promise<void> {
+    return invoke("sleipnir:shortcuts:unregister", request);
   },
 };
 
@@ -121,11 +186,41 @@ export const window = {
   get(request: t.Window_Id_Request): Promise<t.Window_Info> {
     return invoke("sleipnir:window:get", request);
   },
+  getPosition(request: t.Window_Id_Request): Promise<t.Window_Position> {
+    return invoke("sleipnir:window:get-position", request);
+  },
+  getSize(request: t.Window_Id_Request): Promise<t.Window_Size> {
+    return invoke("sleipnir:window:get-size", request);
+  },
   hide(request: t.Window_Id_Request): Promise<void> {
     return invoke("sleipnir:window:hide", request);
   },
   list(): Promise<t.Window_List_Response> {
     return invoke("sleipnir:window:list");
+  },
+  maximize(request: t.Window_Id_Request): Promise<void> {
+    return invoke("sleipnir:window:maximize", request);
+  },
+  minimize(request: t.Window_Id_Request): Promise<void> {
+    return invoke("sleipnir:window:minimize", request);
+  },
+  restore(request: t.Window_Id_Request): Promise<void> {
+    return invoke("sleipnir:window:restore", request);
+  },
+  setAlwaysOnTop(request: t.Window_Set_Always_On_Top_Request): Promise<void> {
+    return invoke("sleipnir:window:set-always-on-top", request);
+  },
+  setPosition(request: t.Window_Set_Position_Request): Promise<void> {
+    return invoke("sleipnir:window:set-position", request);
+  },
+  setResizable(request: t.Window_Set_Resizable_Request): Promise<void> {
+    return invoke("sleipnir:window:set-resizable", request);
+  },
+  setSize(request: t.Window_Set_Size_Request): Promise<void> {
+    return invoke("sleipnir:window:set-size", request);
+  },
+  setTitle(request: t.Window_Set_Title_Request): Promise<void> {
+    return invoke("sleipnir:window:set-title", request);
   },
   show(request: t.Window_Id_Request): Promise<void> {
     return invoke("sleipnir:window:show", request);

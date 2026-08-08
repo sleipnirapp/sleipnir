@@ -226,6 +226,14 @@ foreign gtk {
 	gtk_widget_hide :: proc(widget: rawptr) ---
 	gtk_window_present :: proc(window: rawptr) ---
 	gtk_window_iconify :: proc(window: rawptr) ---
+	// Richer window controls (0.5.0 ticket 14). All operate on the same GtkWindow* (UI_WINDOW handle)
+	// as show/hide/iconify above; they ride the same gtk-3 link line, so no GTK type crosses the seam.
+	gtk_window_deiconify :: proc(window: rawptr) ---
+	gtk_window_maximize :: proc(window: rawptr) ---
+	gtk_window_unmaximize :: proc(window: rawptr) ---
+	gtk_window_resize :: proc(window: rawptr, width, height: c.int) ---
+	gtk_window_get_size :: proc(window: rawptr, width, height: ^c.int) ---
+	gtk_window_set_resizable :: proc(window: rawptr, resizable: c.int) ---
 	// Initialise GTK without aborting on failure (GTK3: gboolean gtk_init_check(int*, char***)).
 	// Normally webview_create does this; a windowless app (0.4.0 ticket 17) never creates a webview
 	// at startup, so it initialises GTK itself before mounting a tray or running the bare loop.
@@ -408,6 +416,77 @@ iconify :: proc(inst: Instance) -> bool {
 		return false
 	}
 	gtk_window_iconify(win)
+	return true
+}
+
+// Un-iconify (restore from minimised) the native window (0.5.0 ticket 14 restore). The counterpart
+// of iconify; a no-op on a window that is not iconified. ok=false when the window handle is
+// unavailable. UI-thread-only.
+deiconify :: proc(inst: Instance) -> bool {
+	win := webview_get_native_handle(webview_t(inst), UI_WINDOW)
+	if win == nil {
+		return false
+	}
+	gtk_window_deiconify(win)
+	return true
+}
+
+// Maximise the native window (0.5.0 ticket 14 maximize). Reliable on GNOME/Wayland — the compositor
+// honours a client maximise request. ok=false when the window handle is unavailable. UI-thread-only.
+maximize :: proc(inst: Instance) -> bool {
+	win := webview_get_native_handle(webview_t(inst), UI_WINDOW)
+	if win == nil {
+		return false
+	}
+	gtk_window_maximize(win)
+	return true
+}
+
+// Un-maximise the native window (0.5.0 ticket 14 restore). A no-op on a window that is not
+// maximised. ok=false when the window handle is unavailable. UI-thread-only.
+unmaximize :: proc(inst: Instance) -> bool {
+	win := webview_get_native_handle(webview_t(inst), UI_WINDOW)
+	if win == nil {
+		return false
+	}
+	gtk_window_unmaximize(win)
+	return true
+}
+
+// Resize the native window to width×height (0.5.0 ticket 14 setSize). Unlike set_size above (which
+// also re-applies the size hint), this changes only the size, leaving the window's resizability as
+// set_resizable last left it. The runtime validates the geometry before calling. ok=false when the
+// window handle is unavailable. UI-thread-only.
+resize :: proc(inst: Instance, width, height: int) -> bool {
+	win := webview_get_native_handle(webview_t(inst), UI_WINDOW)
+	if win == nil {
+		return false
+	}
+	gtk_window_resize(win, c.int(width), c.int(height))
+	return true
+}
+
+// Read the native window's current size in logical pixels (0.5.0 ticket 14 getSize). Returns the
+// live toolkit size — authoritative even after a user drag-resize. ok=false when the window handle
+// is unavailable. UI-thread-only.
+get_size :: proc(inst: Instance) -> (width, height: int, ok: bool) {
+	win := webview_get_native_handle(webview_t(inst), UI_WINDOW)
+	if win == nil {
+		return 0, 0, false
+	}
+	w, h: c.int
+	gtk_window_get_size(win, &w, &h)
+	return int(w), int(h), true
+}
+
+// Set whether the user may resize the native window (0.5.0 ticket 14 setResizable). ok=false when
+// the window handle is unavailable. UI-thread-only.
+set_resizable :: proc(inst: Instance, resizable: bool) -> bool {
+	win := webview_get_native_handle(webview_t(inst), UI_WINDOW)
+	if win == nil {
+		return false
+	}
+	gtk_window_set_resizable(win, c.int(resizable ? 1 : 0))
 	return true
 }
 

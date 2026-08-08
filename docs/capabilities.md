@@ -17,7 +17,8 @@ policy language, not Tauri's full permission system.
     "clipboard":   { "readText": true, "writeText": true },
     "filesystem": {
       "read":  ["$APP_DATA/**", "$APP_CONFIG/**", "$USER_SELECTED/**"],
-      "write": ["$APP_DATA/**", "$APP_CONFIG/**"]
+      "write": ["$APP_DATA/**", "$APP_CONFIG/**"],
+      "watch": ["$APP_DATA/**"] // 0.5.0 ticket 12: paths sleipnir.fs.watch.* may observe (separate from read/write)
     },
     // Window & application control exposed to the frontend (0.4.0 ticket 08, prompt §8/§19).
     "window":      { "read": true, "manage": true, "create": true },

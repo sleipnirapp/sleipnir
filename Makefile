@@ -117,6 +117,8 @@ check: libwebview        ## Type-check every Odin package
 	odin check clipboard -no-entry-point
 	odin check capabilities -no-entry-point $(GEN)
 	odin check capabilities/filesystem -no-entry-point $(GEN)
+	odin check capabilities/shell -no-entry-point $(GEN)
+	odin check capabilities/paths -no-entry-point $(GEN)
 	odin check contract -no-entry-point
 	odin check archive -no-entry-point
 	odin check config -no-entry-point
@@ -164,6 +166,14 @@ test: libwebview generate ## Run the Odin tests
 	# security units — traversal, symlink escape, selected-path grants, binary
 	# round-trip — run headless with no link flags at all.
 	odin test capabilities/filesystem $(GEN)
+	# The safe external-URL capability (shell.openExternal) is stdlib-only too — the OS
+	# opener is a plain subprocess, so its validation + gate + seam units run headless
+	# with no link flags, exactly like the filesystem capability.
+	odin test capabilities/shell $(GEN)
+	# The application-directories capability (paths.getApplicationDirectories) is stdlib-only too —
+	# it reads XDG/executable-path facts and hands out strings, so its resolution + gate + seam units
+	# run headless with no link flags, exactly like the shell and filesystem capabilities.
+	odin test capabilities/paths $(GEN)
 	# The contract type-system + JSON/TS generator is stdlib + core:reflect only (it
 	# walks base:runtime Type_Info, never importing the sleipnir runtime), so its
 	# determinism + rejection units also run headless with no link flags.

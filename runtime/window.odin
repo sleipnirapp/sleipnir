@@ -135,10 +135,13 @@ grants_from_generated :: proc() -> Capability_Config {
 	return Capability_Config {
 		dialog_open = g.dialog_open,
 		dialog_save = g.dialog_save,
+		dialog_message = g.dialog_message,
+		dialog_confirm = g.dialog_confirm,
 		clipboard_read = g.clipboard_read,
 		clipboard_write = g.clipboard_write,
 		fs_read = g.fs_read,
 		fs_write = g.fs_write,
+		fs_watch = g.fs_watch,
 		window_read = g.window_read,
 		window_manage = g.window_manage,
 		window_create = g.window_create,
@@ -148,6 +151,14 @@ grants_from_generated :: proc() -> Capability_Config {
 		menu_manage = g.menu_manage,
 		tray_read = g.tray_read,
 		tray_manage = g.tray_manage,
+		shell_open_external = g.shell_open_external,
+		url_schemes = g.url_schemes,
+		shortcuts_manage = g.shortcuts_manage,
+		shortcuts_read = g.shortcuts_read,
+		notifications_show = g.notifications_show,
+		paths_read = g.paths_read,
+		drag_drop_files = g.drag_drop_files,
+		deep_link_schemes = g.deep_link_schemes,
 	}
 }
 
@@ -316,6 +327,10 @@ wire_window :: proc(app: ^App, win: ^Window) {
 	if win.view != nil {
 		webview.on_close_request(win.view, on_native_close, win.bridge)
 	}
+	// Install the native file-drop target if the build granted dragDrop.files (0.5.0 ticket 11). A no-op
+	// otherwise (deny-by-default) or for a window with no native view. The drag-dest dies with the widget,
+	// so there is nothing to unwind when the window closes.
+	dragdrop_mount(app, win)
 }
 
 // C-convention callback the platform seam fires (on the UI/loop thread) when the user requests

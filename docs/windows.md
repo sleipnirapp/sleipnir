@@ -138,6 +138,46 @@ state machine, emits the typed event it causes, and returns a structured error.
 Post-destroy, the record is gone, so any op targeting that id → `WINDOW_NOT_FOUND` (a window still
 mid-teardown but not yet unregistered answers `WINDOW_DESTROYED`).
 
+## Richer window controls (0.5.0)
+
+0.5.0 extends the window subsystem with the common per-window controls a desktop app expects. They
+are **more operations on the same `sleipnir.window` namespace**, reusing the existing **`window.read`**
+(getters) / **`window.manage`** (mutators) permissions — not a new capability. Each is UI-thread-only
+and shares the 0.4.0 addressing contract (unknown id → `WINDOW_NOT_FOUND`, terminal record →
+`WINDOW_DESTROYED`).
+
+| Op (TS) | Command | Permission | Effect | Event |
+|---|---|---|---|---|
+| `setTitle` | `sleipnir:window:set-title` | `window.manage` | Change the native title | — |
+| `getSize` | `sleipnir:window:get-size` | `window.read` | Read the current logical size `{ width, height }` | — |
+| `setSize` | `sleipnir:window:set-size` | `window.manage` | Resize (geometry validated) | `resized{width,height}` |
+| `minimize` | `sleipnir:window:minimize` | `window.manage` | Iconify | `minimized` |
+| `maximize` | `sleipnir:window:maximize` | `window.manage` | Maximize | `maximized` |
+| `restore` | `sleipnir:window:restore` | `window.manage` | Un-maximize + un-minimize | `restored` |
+| `setResizable` | `sleipnir:window:set-resizable` | `window.manage` | Toggle user resizability | — |
+| `getPosition` | `sleipnir:window:get-position` | `window.read` | **Unavailable on Wayland** | — |
+| `setPosition` | `sleipnir:window:set-position` | `window.manage` | **Unavailable on Wayland** | — |
+| `setAlwaysOnTop` | `sleipnir:window:set-always-on-top` | `window.manage` | **Unavailable on Wayland** | — |
+
+**Geometry validation.** `setSize` rejects a non-positive dimension, or one beyond
+`MAX_WINDOW_DIMENSION` (32767), with **`INVALID_WINDOW_GEOMETRY`** *before* any native call — a pure,
+headless-testable check. `getSize` returns the live toolkit size for a mapped window (authoritative
+after a user drag-resize).
+
+**Honesty over completeness (prompt §9).** On the tested **GNOME/Wayland** backend the compositor owns
+window **placement** and **stacking**, so a client cannot reliably position a window, read its global
+coordinates, or force it above others. Rather than fake success, `setPosition`, `getPosition` and
+`setAlwaysOnTop` return **`WINDOW_OPERATION_UNAVAILABLE`** — the honest *per-operation* degradation,
+distinct from `CAPABILITY_UNAVAILABLE` (which the gate raises when the whole window capability is
+unavailable on a platform). They are shipped present-but-unavailable, not omitted, so the typed API
+surface is complete and the platform seam stays forward-portable (a future X11 / macOS / Windows
+backend can implement them). **Coordinate semantics:** no coordinate-based operation is honoured on
+Wayland this release; when a backend implements them, positions are top-left screen coordinates in
+logical pixels.
+
+`moved` is **not** emitted (see the events section) — setPosition is unavailable and a
+compositor-driven move cannot be observed honestly on Wayland.
+
 ## Four distinct §21 verbs: close vs hide vs destroy vs closed
 
 The runtime keeps four terms rigorously distinct:
@@ -221,14 +261,20 @@ target). Native handles never appear in a payload.
 | `sleipnir:window:close-requested` | `close_window` (carries `closeBehavior`) |
 | `sleipnir:window:closed` | `.Destroy` close (a close request that resolved by destruction) |
 | `sleipnir:window:destroyed` | `window_destroy_core` — **terminal**; no event targets a window after it |
+| `sleipnir:window:resized` | `set_window_size` (carries `width`, `height`) |
+| `sleipnir:window:minimized` | `minimize_window` |
+| `sleipnir:window:maximized` | `maximize_window` |
+| `sleipnir:window:restored` | `restore_window` |
 
-Payloads: every event carries `Window_Event { windowId }` except `close-requested`, which is
-`Window_Close_Requested_Event { windowId, closeBehavior }` so the frontend can react before the
-effect lands. Frontend cancellation of a close is out of scope this release.
+Payloads: every event carries `Window_Event { windowId }` except `close-requested`
+(`Window_Close_Requested_Event { windowId, closeBehavior }`) and `resized`
+(`Window_Resized_Event { windowId, width, height }`) so the frontend can react with the new size.
+Frontend cancellation of a close is out of scope this release.
 
-**`sleipnir:window:blurred` is deliberately OMITTED.** A spontaneous window-manager focus loss is
-not driven by any runtime op and would need GTK focus-out signal wiring to observe honestly; it is
-not registered this release rather than **faked**.
+**`sleipnir:window:blurred` and `sleipnir:window:moved` are deliberately OMITTED.** Neither is driven
+by a runtime op — a spontaneous window-manager focus loss or compositor-driven move would need GTK
+focus-out / configure-event wiring to observe honestly (and moves are Wayland-restricted anyway), so
+they are not registered this release rather than **faked**.
 
 Cross-window event **targeting** (delivering to a specific window rather than the current one) is
 covered in [multiple-windows.md](multiple-windows.md).
@@ -237,5 +283,7 @@ covered in [multiple-windows.md](multiple-windows.md).
 
 `WINDOW_NOT_FOUND`, `WINDOW_ALREADY_EXISTS`, `WINDOW_DESTROYED`, `WINDOW_CREATION_FAILED`,
 `WINDOW_OPERATION_FAILED`, `WINDOW_NOT_READY`, `INVALID_WINDOW_CONFIG`, `INVALID_WINDOW_ROUTE`, plus
+the 0.5.0 richer-control codes `INVALID_WINDOW_GEOMETRY` (a rejected `setSize`) and
+`WINDOW_OPERATION_UNAVAILABLE` (a Wayland-restricted op — setPosition/getPosition/setAlwaysOnTop), and
 `RUNTIME_SHUTTING_DOWN` from the registration guard — catalogued in
 [error-model.md](error-model.md).
