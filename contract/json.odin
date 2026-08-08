@@ -108,6 +108,21 @@ Spec :: struct {
 	permissions:      []string,
 	grants:           []Grant,
 	fs_scopes:        []Fs_Scope,
+	// Configured safe-external-URL policy (0.5.0 ticket 07, prompt §6/§13/§19). The effective
+	// allowed schemes (fixed defaults ∪ the app's configured extras) when shell.openExternal is
+	// granted, else empty. Emitted as a top-level policy list beside filesystemScopes — the same
+	// "configured policy the contract records" shape — so the contract documents exactly which
+	// schemes the build permits. (Projecting this under the per-capability entry, §19's conceptual
+	// shape, is deferred to ticket 17's contract/TS pass so 07 adds no capability-specific field to
+	// the generic Capability_Spec.)
+	url_schemes:      []string,
+	// Configured deep-link scheme policy (0.5.0 ticket 13, prompt §7/§13/§19). The schemes the app
+	// declared for sleipnir.deepLinks (the schemes ARE the deepLinks.read grant, the filesystem-scope
+	// model — no default scheme), else empty. Emitted as a top-level policy list beside urlSchemes /
+	// filesystemScopes: ticket 17 kept every configured policy at the top level (02's keystone — the
+	// generic Capability_Spec carries no capability-specific policy field) rather than nesting it under
+	// the capability entry as §19's conceptual JSON illustrates.
+	deep_link_schemes: []string,
 	platforms:        Platforms,
 }
 
@@ -285,6 +300,8 @@ emit_json :: proc(spec: Spec, r: ^Resolved, allocator := context.allocator) -> s
 	emit_str_array(&b, 1, "permissions", spec.permissions, true)
 	emit_grants(&b, spec)
 	emit_fs_scopes(&b, spec)
+	emit_url_schemes(&b, spec)
+	emit_deep_link_schemes(&b, spec)
 	emit_platforms(&b, 1, "platforms", spec.platforms, false)
 
 	w_line(&b, 0, "}")
@@ -540,6 +557,50 @@ emit_fs_scopes :: proc(b: ^strings.Builder, spec: Spec) {
 		strings.write_string(b, i < len(spec.fs_scopes) - 1 ? ",\n" : "\n")
 	}
 	w_indent(b, 1)
+	strings.write_string(b, "],\n")
+}
+
+// emit_url_schemes renders the configured safe-external-URL allowlist (0.5.0 §6/§19) as a
+// top-level policy array, mirroring emit_fs_scopes. The runtime already delivered the effective
+// schemes in a deterministic (sorted, deduplicated) order, so this preserves that order. An app
+// that does not grant shell.openExternal emits an empty array.
+@(private)
+emit_url_schemes :: proc(b: ^strings.Builder, spec: Spec) {
+	w_indent(b, 1)
+	w_key(b, "urlSchemes")
+	if len(spec.url_schemes) == 0 {
+		strings.write_string(b, "[],\n")
+		return
+	}
+	strings.write_string(b, "[")
+	for s, i in spec.url_schemes {
+		w_json_str(b, s)
+		if i < len(spec.url_schemes) - 1 {
+			strings.write_string(b, ", ")
+		}
+	}
+	strings.write_string(b, "],\n")
+}
+
+// emit_deep_link_schemes renders the configured deep-link scheme allowlist (0.5.0 §7/§19) as a
+// top-level policy array, mirroring emit_url_schemes. Deep links have no default scheme (the schemes
+// are exactly the deepLinks.read grant), so the runtime delivers the declared list as-configured — a
+// deterministic order, like filesystemScopes. An app that declares no scheme emits an empty array.
+@(private)
+emit_deep_link_schemes :: proc(b: ^strings.Builder, spec: Spec) {
+	w_indent(b, 1)
+	w_key(b, "deepLinkSchemes")
+	if len(spec.deep_link_schemes) == 0 {
+		strings.write_string(b, "[],\n")
+		return
+	}
+	strings.write_string(b, "[")
+	for s, i in spec.deep_link_schemes {
+		w_json_str(b, s)
+		if i < len(spec.deep_link_schemes) - 1 {
+			strings.write_string(b, ", ")
+		}
+	}
 	strings.write_string(b, "],\n")
 }
 

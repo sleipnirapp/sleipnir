@@ -63,6 +63,13 @@ Message_Options :: struct {
 	level:   Message_Level,
 }
 
+Confirm_Options :: struct {
+	title:         string,
+	message:       string,
+	confirm_label: string, // affirmative button caption; empty falls back to a default
+	cancel_label:  string, // dismiss button caption; empty falls back to a default
+}
+
 Error :: enum {
 	None      = 0,
 	No_Window, // the app has no native window to parent the dialog to
@@ -111,6 +118,29 @@ message :: proc(window: rawptr, opts: Message_Options) -> Error {
 		return .Failed
 	}
 	return .None
+}
+
+// Default button captions for confirm when the caller leaves a label empty. Kept here (not in the
+// GTK backend) so every platform backend shares one wording and the backend stays label-agnostic.
+DEFAULT_CONFIRM_LABEL :: "OK"
+DEFAULT_CANCEL_LABEL :: "Cancel"
+
+// Show a modal confirm dialog with an affirmative and a dismiss button. Returns confirmed=true only
+// when the user chooses the affirmative button; a cancel or a window dismissal is confirmed=false
+// with .None — a cancellation is NOT an error (prompt §10). A structured error is returned only when
+// the dialog could not be presented (.Failed) or the app has no window to parent it to (.No_Window).
+confirm :: proc(window: rawptr, opts: Confirm_Options) -> (confirmed: bool, err: Error) {
+	if window == nil {
+		return false, .No_Window
+	}
+	confirm_label := opts.confirm_label != "" ? opts.confirm_label : DEFAULT_CONFIRM_LABEL
+	cancel_label := opts.cancel_label != "" ? opts.cancel_label : DEFAULT_CANCEL_LABEL
+	ok: bool
+	confirmed, ok = native.confirm(window, opts.title, opts.message, confirm_label, cancel_label)
+	if !ok {
+		return false, .Failed
+	}
+	return confirmed, .None
 }
 
 // Map a backend Result onto the public (path, accepted, err) triple.

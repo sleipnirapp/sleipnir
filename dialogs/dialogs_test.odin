@@ -46,3 +46,13 @@ message_level_matches_backend_ordinals :: proc(t: ^testing.T) {
 	testing.expect_value(t, native.Message_Level(Message_Level.Warning), native.Message_Level.Warning)
 	testing.expect_value(t, native.Message_Level(Message_Level.Error), native.Message_Level.Error)
 }
+
+// confirm refuses to present without a parent window, headless — the only branch of the confirm
+// path that does not reach GTK (the accept/cancel/label-default logic is exercised at the capability
+// layer through the presenter seam, and on-screen by the Showcase, ticket 20).
+@(test)
+confirm_without_window_is_no_window :: proc(t: ^testing.T) {
+	confirmed, err := confirm(nil, {message = "proceed?"})
+	testing.expect_value(t, err, Error.No_Window)
+	testing.expect(t, !confirmed)
+}

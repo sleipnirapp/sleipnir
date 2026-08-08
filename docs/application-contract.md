@@ -144,7 +144,9 @@ Top-level keys (the §13 required list; exact field spelling below is authoritat
   "tasks":        { "<name>": { "request": "...", "result": "...", "events": [] } },
   "permissions":  ["dialog.open"],
   "grants":       { },                   // configured capability grants (X1, per-app sleipnir.json)
-  "filesystemScopes": [ { "root": "...", "mode": "read" } ],                   // fs scopes (S4)
+  "filesystemScopes": [ { "root": "...", "mode": "read" } ],                   // fs scopes incl. "watch" mode (S4, 0.5.0 §7)
+  "urlSchemes":       ["https", "http", "mailto"],                            // safe-external-URL policy (0.5.0 §6/§19; [] unless shell.openExternal granted)
+  "deepLinkSchemes":  ["myapp"],                                             // deep-link scheme policy (0.5.0 §7/§19; [] unless deepLinks.read granted)
   "platforms":    { "linux": "tested", "macos": "planned", "windows": "planned" }
 }
 ```
@@ -173,6 +175,53 @@ top-level `windows` / `defaultWindow` / `tray`, and new capability/event/error e
 that ignores unknown keys still reads a 0.4.0 contract, so the schema is not incompatible and §37's rule
 ("increment only if incompatible or semantics require it") keeps it at 1. `PROTOCOL_VERSION` likewise
 stays 1 — the wire framing is unchanged.
+
+### 0.5.0 native capability library (ticket 17, §19/§20/§30)
+
+0.5.0 adds nine native capabilities (notifications, global shortcuts, drag-and-drop, safe external
+URLs, deep links, filesystem watchers, richer window controls, richer dialogs, application
+directories, + clipboard extensions). **Almost none of them touched the generator.** Each capability
+registered its command / permission / request+response types / events through `register_builtins`, and
+`build_spec` walks the live registries — so the new `capabilities`, `events`, `errors` and
+`permissions` entries flowed into both the whole-app JSON and the universal TS slice with **no
+capability-specific generator code**, exactly as 0.4.0's window/menu/tray did. The one generic
+generator extension came from ticket 12 (filesystem watchers): the TS emitter grows a nested
+`fs.watch.*` namespace for 4-segment capability names, done additively so every existing
+`group.leaf` method stays byte-identical.
+
+**Configured policies — kept as top-level lists, not nested under the capability entry.** Three
+capabilities carry a *configured allowlist* the contract must record (§19 "configured policies are
+included"):
+
+- `filesystemScopes` — read / write / **watch** roots (`mode` ∈ `read | write | watch`); the 0.5.0
+  watcher scope is just a third mode on the existing list.
+- `urlSchemes` — the effective safe-external-URL allowlist (fixed defaults ∪ configured extras) when
+  `shell.openExternal` is granted, else `[]`.
+- `deepLinkSchemes` — the declared deep-link schemes when `deepLinks.read` is granted, else `[]`. The
+  schemes *are* the grant (no default scheme), emitted in declared order.
+
+§19 illustrates a *conceptual* entry that nests `allowedSchemes` **under** `capabilities.shell.openExternal`.
+Ticket 17 deliberately kept all three policies as **top-level lists beside `filesystemScopes`** instead:
+02's keystone is that the generic `Capability_Spec` carries no capability-specific field, and nesting
+per-capability policy arrays would reintroduce exactly that. The requirement ("configured policies are
+included") is satisfied either way; the top-level shape is smaller and avoids a per-entry refactor
+(AGENTS.md). Same reasoning for **availability**: static per-capability platform availability rides each
+`capabilities.*.platforms` block, and the *dynamic* availability model (`available` / `unavailable` /
+`unsupported` / `permission-denied`, ticket 02 §2) is a **runtime query**
+(`sleipnir:runtime:get-capability` / `:list-capabilities`), never baked into the static contract — a
+probe result is machine-dependent and would break determinism.
+
+**Long-lived resource types** (watchers, shortcuts) surface as ordinary generated TS types
+(`File_Watcher`, `Shortcut`, …) returned by their capability methods; the SDK's hand-written
+availability helpers (`runtime.getCapability` / `listCapabilities`, `CapabilityInfo`,
+`CapabilityStatus`) consume the two reserved introspection commands, matching how handshake and task
+control stay hand-written (ticket 02).
+
+**Schema version stays `1`; protocol version stays `1`.** Every 0.5.0 change is *additive* — new
+`capabilities` / `events` / `errors` / `permissions` / `grants` entries, and the two new top-level
+policy lists (`urlSchemes`, `deepLinkSchemes`). A consumer that ignores unknown keys still reads a
+0.5.0 contract, so §37's rule keeps `schemaVersion` at 1; the wire framing is unchanged, so
+`PROTOCOL_VERSION` stays 1.
 
 ### Namespace → wrapper mapping (the "safe namespace mapping", §14)
 

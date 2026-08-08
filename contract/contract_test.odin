@@ -194,6 +194,46 @@ json_contains_mapped_names :: proc(t: ^testing.T) {
 }
 
 @(test)
+json_emits_url_schemes_policy :: proc(t: ^testing.T) {
+	// The configured safe-external-URL allowlist (0.5.0 §6/§19) is recorded as a top-level policy
+	// list, mirroring filesystemScopes. An app that grants shell.openExternal carries its effective
+	// schemes; one that does not emits an empty array.
+	spec := sample_spec()
+	spec.url_schemes = []string{"http", "https", "mailto"}
+	r, err := build(spec, context.temp_allocator)
+	defer resolved_destroy(&r)
+	testing.expect_value(t, err.message, "")
+	json := emit_json(spec, &r, context.temp_allocator)
+	testing.expect(t, strings.contains(json, "\"urlSchemes\": [\"http\", \"https\", \"mailto\"]"))
+
+	spec.url_schemes = nil
+	r2, _ := build(spec, context.temp_allocator)
+	defer resolved_destroy(&r2)
+	json2 := emit_json(spec, &r2, context.temp_allocator)
+	testing.expect(t, strings.contains(json2, "\"urlSchemes\": []"))
+}
+
+@(test)
+json_emits_deep_link_schemes_policy :: proc(t: ^testing.T) {
+	// The configured deep-link scheme allowlist (0.5.0 §7/§19) is recorded as a top-level policy list,
+	// mirroring urlSchemes. An app that declares deep-link schemes carries them in declared order; one
+	// that declares none emits an empty array.
+	spec := sample_spec()
+	spec.deep_link_schemes = []string{"myapp", "sleipnir"}
+	r, err := build(spec, context.temp_allocator)
+	defer resolved_destroy(&r)
+	testing.expect_value(t, err.message, "")
+	json := emit_json(spec, &r, context.temp_allocator)
+	testing.expect(t, strings.contains(json, "\"deepLinkSchemes\": [\"myapp\", \"sleipnir\"]"))
+
+	spec.deep_link_schemes = nil
+	r2, _ := build(spec, context.temp_allocator)
+	defer resolved_destroy(&r2)
+	json2 := emit_json(spec, &r2, context.temp_allocator)
+	testing.expect(t, strings.contains(json2, "\"deepLinkSchemes\": []"))
+}
+
+@(test)
 json_regeneration_is_byte_identical :: proc(t: ^testing.T) {
 	spec := sample_spec()
 	r1, _ := build(spec, context.temp_allocator)

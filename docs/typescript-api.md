@@ -62,12 +62,22 @@ if (!result.cancelled) { /* result.files[0].path */ }
 const dir  = await sleipnir.dialog.openDirectory({ title: "Select Markdown directory" });
 const save = await sleipnir.dialog.saveFile({ title: "Export notes", suggestedName: "notes.json" });
 
-const text = await sleipnir.clipboard.readText();      // "" when empty (documented)
-await sleipnir.clipboard.writeText("Copied from Sleipnir");
+// Richer dialogs (0.5.0): message alert + yes/no confirm. `windowId` is optional (empty = main window).
+await sleipnir.dialog.message({ title: "Import complete", message: "42 notes imported.", level: "info" });
+const { confirmed } = await sleipnir.dialog.confirm({
+  title: "Delete note", message: "This cannot be undone.", confirmLabel: "Delete", cancelLabel: "Keep",
+});
+if (confirmed) { /* ... */ }   // a cancel resolves to { confirmed: false }, never throws
+
+const { text } = await sleipnir.clipboard.readText();  // text is "" when empty (documented)
+await sleipnir.clipboard.writeText({ text: "Copied from Sleipnir" });
+const { hasText } = await sleipnir.clipboard.hasText(); // presence only — never reads the contents
+await sleipnir.clipboard.clear();                       // replaces the contents with empty text
 ```
 
-Cancellation is **not** an error (`{ cancelled: true }`). Full shapes + the deferred `message`/`clear`/
-`multiple` in [native-capabilities.md](native-capabilities.md).
+Cancellation is **not** an error (`{ cancelled: true }`). `hasText`/`clear` (0.5.0) reuse the
+`readText`/`writeText` permissions. Full shapes + the deferred `multiple` in
+[native-capabilities.md](native-capabilities.md).
 
 ### Filesystem ([filesystem.md](filesystem.md))
 
@@ -82,7 +92,22 @@ const bytes   = await sleipnir.fs.readBytes(path);                // Uint8Array 
 const auth = await sleipnir.fs.authorizeUserPath({ path: file.path, access: "read" });
 try   { await sleipnir.fs.readText(file.path); }
 finally { await auth.revoke(); }
+
+// filesystem watchers — a nested fs.watch.* namespace (permission filesystem.watch):
+const w = await sleipnir.fs.watch.start({ path: "$APP_DATA/projects", recursive: true, events: [] });
+listen<{ watcherId: string; kind: string; path: string; oldPath?: string }>(
+  "sleipnir:fs:watch:event",
+  (e) => { /* e.kind is "created" | "modified" | "removed" | "renamed" */ },
+);
+const all = await sleipnir.fs.watch.list();   // FileWatcher[]
+await sleipnir.fs.watch.stop({ id: w.id });
 ```
+
+The watched path must fall within a declared `capabilities.filesystem.watch` scope (independent of
+read/write, and symlink-escape-checked the same way). `events` optionally narrows the reported kinds
+(empty = all). Change events arrive on the reserved `sleipnir:fs:watch:event` channel — watchers are
+application-scoped, so every window receives them. There are no persistent watchers; all are stopped at
+shutdown.
 
 ### Tasks ([tasks.md](tasks.md))
 
@@ -91,6 +116,64 @@ const task = await sleipnir.tasks.start("notes:import", { source: "Json_File", p
 const stop = sleipnir.tasks.onProgress(task.id, p => updateProgress(p));   // filters by taskId
 sleipnir.tasks.onCompleted(task.id, report => { /* ... */ });
 await sleipnir.tasks.cancel(task.id);
+```
+
+### Notifications ([native-capabilities.md](native-capabilities.md))
+
+```ts
+if ((await sleipnir.notifications.isAvailable()).available) {
+  const { id } = await sleipnir.notifications.show({
+    title: "Build finished", body: "All tests passed", icon: "/icons/ok.png", tag: "build", silent: false,
+  });
+  // `id` is a stable, never-reused application-scoped id.
+}
+
+// A click on the notification broadcasts a typed activation event (armed only where the daemon
+// supports actions — otherwise it simply never fires; no fake activation).
+listen<{ id: string }>("sleipnir:notifications:activated", ({ id }) => { /* focus the relevant view */ });
+```
+
+`icon` is an **embedded asset key** (`.png`/`.svg`), never a host path. A repeated `tag` updates the
+existing notification in place. No daemon → `NOTIFICATIONS_UNAVAILABLE` (never a fake notification).
+
+### File drag-and-drop ([native-capabilities.md](native-capabilities.md))
+
+Drag-and-drop is **event-driven** — there is no `sleipnir.dragDrop` namespace to call. Grant
+`capabilities.dragDrop.files`, then `listen` for the typed events; the payload types
+(`FilesDroppedEvent`, `DragDropFile`) come from the generated contract.
+
+```ts
+import { listen } from "@sleipnir/runtime";
+import type { Files_Dropped_Event } from "@sleipnir/runtime";
+
+listen("sleipnir:drag-drop:entered", () => highlightDropZone(true));
+listen("sleipnir:drag-drop:left", () => highlightDropZone(false));
+listen<Files_Dropped_Event>("sleipnir:drag-drop:dropped", ({ files }) => {
+  highlightDropZone(false);
+  // Each dropped path is already authorized (temporary READ; a directory is subtree-scoped), so it can
+  // be passed straight to the filesystem capability — no separate authorize step.
+  for (const f of files) console.log(f.name, f.path);
+});
+```
+
+Without the `dragDrop.files` grant no drop event ever fires. Only file drops are surfaced (non-file drags
+are rejected structurally); text-drop support is deferred this release.
+
+### Deep links ([deep-links.md](deep-links.md))
+
+`sleipnir.deepLinks` receives custom-scheme URLs. `getInitial()` (permission `deepLinks.read`) resolves to
+the deep link the app was launched with or `null`; `onOpen(handler)` subscribes to links that arrive while
+running and returns an unsubscribe function. Grant `capabilities.deepLinks.schemes`; the runtime validates
+every link against that allow-list and never navigates on your behalf. **Sleipnir does not register itself
+as an OS scheme handler this release — that is a packaging step; see [deep-links.md](deep-links.md).**
+
+```ts
+import { deepLinks } from "@sleipnir/runtime";
+
+const initial = await deepLinks.getInitial(); // DeepLink | null
+if (initial) navigateTo(initial.url);
+
+const off = deepLinks.onOpen((link) => navigateTo(link.url)); // off() to unsubscribe
 ```
 
 ### Events ([events.md](events.md))

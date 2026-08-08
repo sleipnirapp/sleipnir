@@ -36,6 +36,43 @@ export interface RuntimeInfo {
   platform: string;
 }
 
+/**
+ * A capability's runtime availability, distinct from whether it is permitted
+ * (0.5.0 §2). Kept in sync with the Odin `Capability_Status` enum
+ * (runtime/availability.odin).
+ *
+ * - `"available"` — implemented on this platform, backend reachable, and granted.
+ * - `"unavailable"` — implemented and granted, but its backend is not reachable now.
+ * - `"unsupported"` — not implemented on this platform at all.
+ * - `"permission-denied"` — available, but the build did not grant it.
+ */
+export type CapabilityStatus =
+  | "available"
+  | "unavailable"
+  | "unsupported"
+  | "permission-denied";
+
+/**
+ * What {@link getCapability} / {@link listCapabilities} report about one native
+ * capability. `available` and `enabled` are deliberately independent axes: a
+ * capability can be granted (`enabled`) yet not `available` because its platform
+ * backend is missing, and vice versa.
+ */
+export interface CapabilityInfo {
+  /** The stable public capability name, e.g. `"notifications.show"`. */
+  name: string;
+  /** Whether the capability can be used right now (status === "available"). */
+  available: boolean;
+  /** Whether the build granted this capability's permission (independent of availability). */
+  enabled: boolean;
+  /** The runtime's target platform, e.g. `"linux"`. */
+  platform: string;
+  /** The precise availability state. */
+  status: CapabilityStatus;
+  /** A short, user-safe explanation when not available; empty when available. */
+  reason: string;
+}
+
 /** Per-call options for {@link invoke}. */
 export interface InvokeOptions {
   /**

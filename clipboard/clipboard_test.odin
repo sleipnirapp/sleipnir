@@ -24,6 +24,13 @@ read_text_without_window_is_no_window :: proc(t: ^testing.T) {
 }
 
 @(test)
+has_text_without_window_is_no_window :: proc(t: ^testing.T) {
+	present, err := has_text(nil)
+	testing.expect_value(t, err, Error.No_Window)
+	testing.expect_value(t, present, false)
+}
+
+@(test)
 clear_without_window_is_no_window :: proc(t: ^testing.T) {
 	testing.expect_value(t, clear(nil), Error.No_Window)
 }

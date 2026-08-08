@@ -41,6 +41,19 @@ WINDOW_HIDE_COMMAND :: "sleipnir:window:hide"
 WINDOW_FOCUS_COMMAND :: "sleipnir:window:focus"
 WINDOW_CLOSE_COMMAND :: "sleipnir:window:close"
 WINDOW_DESTROY_COMMAND :: "sleipnir:window:destroy"
+// Richer window controls (0.5.0 ticket 14, prompt §9). More operations on the SAME window namespace
+// and the SAME window.read (getters) / window.manage (mutators) permissions — not a new capability.
+// The dotted TS names derive from these command names (set-title -> setTitle, get-size -> getSize, …).
+WINDOW_SET_TITLE_COMMAND :: "sleipnir:window:set-title"
+WINDOW_GET_SIZE_COMMAND :: "sleipnir:window:get-size"
+WINDOW_SET_SIZE_COMMAND :: "sleipnir:window:set-size"
+WINDOW_GET_POSITION_COMMAND :: "sleipnir:window:get-position"
+WINDOW_SET_POSITION_COMMAND :: "sleipnir:window:set-position"
+WINDOW_MINIMIZE_COMMAND :: "sleipnir:window:minimize"
+WINDOW_MAXIMIZE_COMMAND :: "sleipnir:window:maximize"
+WINDOW_RESTORE_COMMAND :: "sleipnir:window:restore"
+WINDOW_SET_RESIZABLE_COMMAND :: "sleipnir:window:set-resizable"
+WINDOW_SET_ALWAYS_ON_TOP_COMMAND :: "sleipnir:window:set-always-on-top"
 APPLICATION_GET_INFO_COMMAND :: "sleipnir:application:get-info"
 APPLICATION_EXIT_COMMAND :: "sleipnir:application:exit"
 
@@ -69,10 +82,41 @@ Window_Create_Request :: struct {
 	route:                    string       `json:"route"`,
 }
 
-// The wire request for the id-addressed window commands (get/show/hide/focus/close/destroy). Its
-// json tag matches the TS wrappers, which send { id }.
+// The wire request for the id-addressed window commands (get/show/hide/focus/close/destroy, and the
+// no-argument controls minimize/maximize/restore/get-size/get-position). Its json tag matches the TS
+// wrappers, which send { id }.
 Window_Id_Request :: struct {
 	id: string `json:"id"`,
+}
+
+// Wire requests for the richer window controls that carry arguments (0.5.0 ticket 14). Each json tag
+// is the camelCase contract the generated TypeScript surfaces. The id-only controls reuse
+// Window_Id_Request above; getSize/getPosition return Window_Size / Window_Position (window_controls.odin).
+Window_Set_Title_Request :: struct {
+	id:    string `json:"id"`,
+	title: string `json:"title"`,
+}
+
+Window_Set_Size_Request :: struct {
+	id:     string `json:"id"`,
+	width:  int    `json:"width"`,
+	height: int    `json:"height"`,
+}
+
+Window_Set_Position_Request :: struct {
+	id: string `json:"id"`,
+	x:  int    `json:"x"`,
+	y:  int    `json:"y"`,
+}
+
+Window_Set_Resizable_Request :: struct {
+	id:        string `json:"id"`,
+	resizable: bool   `json:"resizable"`,
+}
+
+Window_Set_Always_On_Top_Request :: struct {
+	id:            string `json:"id"`,
+	always_on_top: bool   `json:"alwaysOnTop"`,
 }
 
 // The wire response for sleipnir:window:list — the public metadata of every window. Wrapped in an
@@ -221,6 +265,106 @@ window_destroy_command :: proc(ctx: ^Capability_Context, req: Window_Id_Request)
 	return {}, {}
 }
 
+// --- richer window controls (0.5.0 ticket 14, prompt §9) ----------------------
+//
+// Thin handlers over the tested window-control ops (window_controls.odin), exactly like the 0.4.0
+// window handlers above: decode the wire request, delegate, map a Maybe(Command_Error) to the wire.
+// Getters use window.read, mutators window.manage (registered below). setPosition/getPosition/
+// setAlwaysOnTop delegate to ops that return WINDOW_OPERATION_UNAVAILABLE on this backend — the
+// handler is identical; the honesty lives in the op.
+
+// sleipnir:window:set-title (window.manage).
+@(private)
+window_set_title_command :: proc(ctx: ^Capability_Context, req: Window_Set_Title_Request) -> (struct {}, Command_Error) {
+	if e, is_err := set_window_title(ctx.app, req.id, req.title).?; is_err {
+		return {}, e
+	}
+	return {}, {}
+}
+
+// sleipnir:window:get-size (window.read). Returns the window's current logical size.
+@(private)
+window_get_size_command :: proc(ctx: ^Capability_Context, req: Window_Id_Request) -> (Window_Size, Command_Error) {
+	size, err := get_window_size(ctx.app, req.id)
+	if e, is_err := err.?; is_err {
+		return {}, e
+	}
+	return size, {}
+}
+
+// sleipnir:window:set-size (window.manage). Validates the geometry, resizes, emits window:resized.
+@(private)
+window_set_size_command :: proc(ctx: ^Capability_Context, req: Window_Set_Size_Request) -> (struct {}, Command_Error) {
+	if e, is_err := set_window_size(ctx.app, req.id, req.width, req.height).?; is_err {
+		return {}, e
+	}
+	return {}, {}
+}
+
+// sleipnir:window:get-position (window.read). WINDOW_OPERATION_UNAVAILABLE on Wayland (window_controls.odin).
+@(private)
+window_get_position_command :: proc(ctx: ^Capability_Context, req: Window_Id_Request) -> (Window_Position, Command_Error) {
+	pos, err := get_window_position(ctx.app, req.id)
+	if e, is_err := err.?; is_err {
+		return {}, e
+	}
+	return pos, {}
+}
+
+// sleipnir:window:set-position (window.manage). WINDOW_OPERATION_UNAVAILABLE on Wayland.
+@(private)
+window_set_position_command :: proc(ctx: ^Capability_Context, req: Window_Set_Position_Request) -> (struct {}, Command_Error) {
+	if e, is_err := set_window_position(ctx.app, req.id, req.x, req.y).?; is_err {
+		return {}, e
+	}
+	return {}, {}
+}
+
+// sleipnir:window:minimize (window.manage). Iconifies, emits window:minimized.
+@(private)
+window_minimize_command :: proc(ctx: ^Capability_Context, req: Window_Id_Request) -> (struct {}, Command_Error) {
+	if e, is_err := minimize_window(ctx.app, req.id).?; is_err {
+		return {}, e
+	}
+	return {}, {}
+}
+
+// sleipnir:window:maximize (window.manage). Maximises, emits window:maximized.
+@(private)
+window_maximize_command :: proc(ctx: ^Capability_Context, req: Window_Id_Request) -> (struct {}, Command_Error) {
+	if e, is_err := maximize_window(ctx.app, req.id).?; is_err {
+		return {}, e
+	}
+	return {}, {}
+}
+
+// sleipnir:window:restore (window.manage). Un-maximises + un-minimises, emits window:restored.
+@(private)
+window_restore_command :: proc(ctx: ^Capability_Context, req: Window_Id_Request) -> (struct {}, Command_Error) {
+	if e, is_err := restore_window(ctx.app, req.id).?; is_err {
+		return {}, e
+	}
+	return {}, {}
+}
+
+// sleipnir:window:set-resizable (window.manage).
+@(private)
+window_set_resizable_command :: proc(ctx: ^Capability_Context, req: Window_Set_Resizable_Request) -> (struct {}, Command_Error) {
+	if e, is_err := set_window_resizable(ctx.app, req.id, req.resizable).?; is_err {
+		return {}, e
+	}
+	return {}, {}
+}
+
+// sleipnir:window:set-always-on-top (window.manage). WINDOW_OPERATION_UNAVAILABLE on Wayland.
+@(private)
+window_set_always_on_top_command :: proc(ctx: ^Capability_Context, req: Window_Set_Always_On_Top_Request) -> (struct {}, Command_Error) {
+	if e, is_err := set_window_always_on_top(ctx.app, req.id, req.always_on_top).?; is_err {
+		return {}, e
+	}
+	return {}, {}
+}
+
 // sleipnir:application:get-info (application.read). Composes ApplicationInfo (prompt §19) from the
 // runtime facts: the configured title as the name, the runtime version, the live lifecycle status,
 // and the declared lifetime/startup policy (application_info, lifetime.odin). Pure read; no exit,
@@ -279,6 +423,20 @@ register_window_application_capabilities :: proc(app: ^App) {
 	capability(app, WINDOW_FOCUS_COMMAND, "window.manage", linux_tested, window_focus_command)
 	capability(app, WINDOW_CLOSE_COMMAND, "window.manage", linux_tested, window_close_command)
 	capability(app, WINDOW_DESTROY_COMMAND, "window.manage", linux_tested, window_destroy_command)
+	// Richer window controls (0.5.0 ticket 14): getters on window.read, mutators on window.manage —
+	// reusing the existing grants, no new permission. setPosition/getPosition/setAlwaysOnTop are
+	// registered like the rest (linux .Tested — the window CAPABILITY is available); their ops return
+	// WINDOW_OPERATION_UNAVAILABLE, the honest per-operation degradation on Wayland.
+	capability(app, WINDOW_SET_TITLE_COMMAND, "window.manage", linux_tested, window_set_title_command)
+	capability(app, WINDOW_GET_SIZE_COMMAND, "window.read", linux_tested, window_get_size_command)
+	capability(app, WINDOW_SET_SIZE_COMMAND, "window.manage", linux_tested, window_set_size_command)
+	capability(app, WINDOW_GET_POSITION_COMMAND, "window.read", linux_tested, window_get_position_command)
+	capability(app, WINDOW_SET_POSITION_COMMAND, "window.manage", linux_tested, window_set_position_command)
+	capability(app, WINDOW_MINIMIZE_COMMAND, "window.manage", linux_tested, window_minimize_command)
+	capability(app, WINDOW_MAXIMIZE_COMMAND, "window.manage", linux_tested, window_maximize_command)
+	capability(app, WINDOW_RESTORE_COMMAND, "window.manage", linux_tested, window_restore_command)
+	capability(app, WINDOW_SET_RESIZABLE_COMMAND, "window.manage", linux_tested, window_set_resizable_command)
+	capability(app, WINDOW_SET_ALWAYS_ON_TOP_COMMAND, "window.manage", linux_tested, window_set_always_on_top_command)
 	capability(app, APPLICATION_GET_INFO_COMMAND, "application.read", linux_tested, application_get_info_command)
 	capability(app, APPLICATION_EXIT_COMMAND, "application.exit", linux_tested, application_exit_command)
 }

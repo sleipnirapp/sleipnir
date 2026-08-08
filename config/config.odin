@@ -56,10 +56,16 @@ Build_Config :: struct {
 Capabilities_Config :: struct {
 	dialog_open:      bool,
 	dialog_save:      bool,
+	dialog_message:   bool,
+	dialog_confirm:   bool,
 	clipboard_read:   bool,
 	clipboard_write:  bool,
 	fs_read:          []string,
 	fs_write:         []string,
+	// Filesystem watch scope globs (0.5.0 ticket 12, prompt §8/§13). A separate scope list on the SAME
+	// filesystem group, alongside read/write (never shared): a watch path must be contained by one of
+	// these, checked with the same $APP_*/$USER_SELECTED/absolute rules and symlink-escape prevention.
+	fs_watch:         []string,
 	// Window & application control grants (0.4.0 ticket 08, prompt §8/§19). Deny-by-default like
 	// the rest: an app declares `capabilities.window` / `capabilities.application` to let its
 	// frontend read/manage/create windows or ask the app to exit; an unknown field under either
@@ -79,6 +85,37 @@ Capabilities_Config :: struct {
 	// by-default; an unknown field under `capabilities.tray` fails validation.
 	tray_read:        bool,
 	tray_manage:      bool,
+	// Safe external-URL grant (0.5.0 ticket 07, prompt §6/§13). The presence of
+	// `capabilities.shell.openExternal` grants the capability; `url_schemes` are the ADDITIONAL
+	// schemes it declared beyond the always-allowed https/http/mailto defaults. Deny-by-default; an
+	// unknown field under `capabilities.shell` / `.openExternal`, or a malformed scheme, fails
+	// validation.
+	shell_open_external: bool,
+	url_schemes:         []string,
+	// Global shortcut control grants (0.5.0 ticket 10, prompt §4/§16). `capabilities.shortcuts.manage`
+	// lets the frontend register/unregister application-scoped global shortcuts; `.read` lets it list
+	// them. Deny-by-default; an unknown field under `capabilities.shortcuts` fails validation.
+	shortcuts_manage:    bool,
+	shortcuts_read:      bool,
+	// Desktop-notifications grant (0.5.0 ticket 09, prompt §3). The presence of
+	// `capabilities.notifications.show` grants sleipnir.notifications.show / isAvailable. Deny-by-default;
+	// an unknown field under `capabilities.notifications` fails validation.
+	notifications_show:  bool,
+	// Application-directories grant (0.5.0 ticket 08, prompt §11). The presence of
+	// `capabilities.paths.read` grants sleipnir.paths.getApplicationDirectories — the logical
+	// directory strings only, not filesystem access. Deny-by-default; an unknown field under
+	// `capabilities.paths` fails validation.
+	paths_read:          bool,
+	// File drag-and-drop grant (0.5.0 ticket 11, prompt §5). The presence of `capabilities.dragDrop.files`
+	// lets a window receive file-drop events and authorizes each dropped path as a temporary READ grant.
+	// Deny-by-default; an unknown field under `capabilities.dragDrop` fails validation. dragDrop.text is
+	// deferred this release (only file drops are surfaced), so `files` is the only field.
+	drag_drop_files:     bool,
+	// Deep-link schemes (0.5.0 ticket 13, prompt §7/§13). `capabilities.deepLinks.schemes` lists the URL
+	// schemes the app receives deep links for (e.g. "myapp"); declaring at least one grants deepLinks.read.
+	// A link whose scheme is not in this list is rejected at runtime. Deny-by-default; an unknown field
+	// under `capabilities.deepLinks`, or a malformed scheme, fails validation.
+	deep_link_schemes:   []string,
 }
 
 Window_Config :: struct {
@@ -216,6 +253,9 @@ delete_config :: proc(c: ^Config, allocator: runtime.Allocator) {
 	delete(c.window.title, allocator)
 	delete_string_slice(c.capabilities.fs_read, allocator)
 	delete_string_slice(c.capabilities.fs_write, allocator)
+	delete_string_slice(c.capabilities.fs_watch, allocator)
+	delete_string_slice(c.capabilities.url_schemes, allocator)
+	delete_string_slice(c.capabilities.deep_link_schemes, allocator)
 	c^ = {}
 }
 
@@ -349,19 +389,19 @@ load_capabilities :: proc(root: json.Object, allocator: runtime.Allocator) -> (C
 	if !is_obj {
 		return {}, err(.Wrong_Type, "capabilities", "field must be a JSON object", allocator)
 	}
-	if key, found := first_unknown(obj, {"dialog", "clipboard", "filesystem", "window", "application", "menu", "tray"});
+	if key, found := first_unknown(obj, {"dialog", "clipboard", "filesystem", "window", "application", "menu", "tray", "shell", "shortcuts", "notifications", "paths", "dragDrop", "deepLinks"});
 	   found {
 		return {}, err(.Unknown_Field, join_path("capabilities", key, context.temp_allocator), "unknown field", allocator)
 	}
 
 	verr: Config_Error
-	if c.dialog_open, c.dialog_save, verr = load_dialog_caps(obj, allocator); verr.kind != .None {
+	if c.dialog_open, c.dialog_save, c.dialog_message, c.dialog_confirm, verr = load_dialog_caps(obj, allocator); verr.kind != .None {
 		return {}, verr
 	}
 	if c.clipboard_read, c.clipboard_write, verr = load_clipboard_caps(obj, allocator); verr.kind != .None {
 		return {}, verr
 	}
-	if c.fs_read, c.fs_write, verr = load_filesystem_caps(obj, allocator); verr.kind != .None {
+	if c.fs_read, c.fs_write, c.fs_watch, verr = load_filesystem_caps(obj, allocator); verr.kind != .None {
 		delete_string_slice(c.fs_read, allocator)
 		return {}, verr
 	}
@@ -369,25 +409,259 @@ load_capabilities :: proc(root: json.Object, allocator: runtime.Allocator) -> (C
 	   verr.kind != .None {
 		delete_string_slice(c.fs_read, allocator)
 		delete_string_slice(c.fs_write, allocator)
+		delete_string_slice(c.fs_watch, allocator)
 		return {}, verr
 	}
 	if c.application_read, c.application_exit, verr = load_application_caps(obj, allocator);
 	   verr.kind != .None {
 		delete_string_slice(c.fs_read, allocator)
 		delete_string_slice(c.fs_write, allocator)
+		delete_string_slice(c.fs_watch, allocator)
 		return {}, verr
 	}
 	if c.menu_read, c.menu_manage, verr = load_menu_caps(obj, allocator); verr.kind != .None {
 		delete_string_slice(c.fs_read, allocator)
 		delete_string_slice(c.fs_write, allocator)
+		delete_string_slice(c.fs_watch, allocator)
 		return {}, verr
 	}
 	if c.tray_read, c.tray_manage, verr = load_tray_caps(obj, allocator); verr.kind != .None {
 		delete_string_slice(c.fs_read, allocator)
 		delete_string_slice(c.fs_write, allocator)
+		delete_string_slice(c.fs_watch, allocator)
+		return {}, verr
+	}
+	if c.shell_open_external, c.url_schemes, verr = load_shell_caps(obj, allocator); verr.kind != .None {
+		delete_string_slice(c.fs_read, allocator)
+		delete_string_slice(c.fs_write, allocator)
+		delete_string_slice(c.fs_watch, allocator)
+		return {}, verr
+	}
+	if c.shortcuts_manage, c.shortcuts_read, verr = load_shortcut_caps(obj, allocator); verr.kind != .None {
+		delete_string_slice(c.fs_read, allocator)
+		delete_string_slice(c.fs_write, allocator)
+		delete_string_slice(c.fs_watch, allocator)
+		delete_string_slice(c.url_schemes, allocator)
+		return {}, verr
+	}
+	if c.notifications_show, verr = load_notification_caps(obj, allocator); verr.kind != .None {
+		delete_string_slice(c.fs_read, allocator)
+		delete_string_slice(c.fs_write, allocator)
+		delete_string_slice(c.fs_watch, allocator)
+		delete_string_slice(c.url_schemes, allocator)
+		return {}, verr
+	}
+	if c.paths_read, verr = load_paths_caps(obj, allocator); verr.kind != .None {
+		delete_string_slice(c.fs_read, allocator)
+		delete_string_slice(c.fs_write, allocator)
+		delete_string_slice(c.fs_watch, allocator)
+		delete_string_slice(c.url_schemes, allocator)
+		return {}, verr
+	}
+	if c.drag_drop_files, verr = load_dragdrop_caps(obj, allocator); verr.kind != .None {
+		delete_string_slice(c.fs_read, allocator)
+		delete_string_slice(c.fs_write, allocator)
+		delete_string_slice(c.fs_watch, allocator)
+		delete_string_slice(c.url_schemes, allocator)
+		return {}, verr
+	}
+	if c.deep_link_schemes, verr = load_deeplink_caps(obj, allocator); verr.kind != .None {
+		delete_string_slice(c.fs_read, allocator)
+		delete_string_slice(c.fs_write, allocator)
+		delete_string_slice(c.fs_watch, allocator)
+		delete_string_slice(c.url_schemes, allocator)
 		return {}, verr
 	}
 	return c, {}
+}
+
+// load_deeplink_caps parses the optional `capabilities.deepLinks` group (0.5.0 ticket 13, prompt §7/§13):
+// a `schemes` array of the URL schemes the app receives deep links for. Declaring at least one scheme
+// grants deepLinks.read; the schemes ARE the grant (like the filesystem scope lists — there is no default
+// deep-link scheme). Absent means deny-all; an unknown field under `deepLinks`, or a malformed scheme,
+// fails validation (prompt §13 "invalid schemes fail"), reusing the same RFC-3986 check as shell schemes.
+@(private)
+load_deeplink_caps :: proc(caps: json.Object, allocator: runtime.Allocator) -> (schemes: []string, cerr: Config_Error) {
+	raw, has := caps["deepLinks"]
+	if !has {
+		return nil, {}
+	}
+	obj, is_obj := raw.(json.Object)
+	if !is_obj {
+		return nil, err(.Wrong_Type, "capabilities.deepLinks", "field must be a JSON object", allocator)
+	}
+	if key, found := first_unknown(obj, {"schemes"}); found {
+		return nil, err(.Unknown_Field, join_path("capabilities.deepLinks", key, context.temp_allocator), "unknown field", allocator)
+	}
+	list, list_err := load_string_array(obj, "schemes", "capabilities.deepLinks.schemes", allocator)
+	if list_err.kind != .None {
+		return nil, list_err
+	}
+	if bad, ok := first_malformed_scheme(list); !ok {
+		delete_string_slice(list, allocator)
+		return nil, err(.Wrong_Type, "capabilities.deepLinks.schemes", strings.concatenate({"malformed scheme: ", bad}, context.temp_allocator), allocator)
+	}
+	return list, {}
+}
+
+// load_dragdrop_caps parses the optional `capabilities.dragDrop` group (0.5.0 ticket 11, prompt §5): a
+// single `files` flag granting file-drop reception + per-drop temporary authorization. Absent means
+// deny-all; an unknown field under `dragDrop` fails validation. dragDrop.text is deferred this release
+// (only file drops are surfaced), so `files` is the only accepted field.
+@(private)
+load_dragdrop_caps :: proc(caps: json.Object, allocator: runtime.Allocator) -> (files: bool, cerr: Config_Error) {
+	raw, has := caps["dragDrop"]
+	if !has {
+		return false, {}
+	}
+	obj, is_obj := raw.(json.Object)
+	if !is_obj {
+		return false, err(.Wrong_Type, "capabilities.dragDrop", "field must be a JSON object", allocator)
+	}
+	if key, found := first_unknown(obj, {"files"}); found {
+		return false, err(.Unknown_Field, join_path("capabilities.dragDrop", key, context.temp_allocator), "unknown field", allocator)
+	}
+	if files, cerr = optional_bool(obj, "files", "capabilities.dragDrop.files", false); cerr.kind != .None {
+		return false, clone_err(cerr, allocator)
+	}
+	return files, {}
+}
+
+// load_paths_caps parses the optional `capabilities.paths` group (0.5.0 ticket 08, prompt §11): a
+// single `read` flag granting sleipnir.paths.getApplicationDirectories. Absent means deny-all; an
+// unknown field under `paths` fails validation.
+@(private)
+load_paths_caps :: proc(caps: json.Object, allocator: runtime.Allocator) -> (read: bool, cerr: Config_Error) {
+	raw, has := caps["paths"]
+	if !has {
+		return false, {}
+	}
+	obj, is_obj := raw.(json.Object)
+	if !is_obj {
+		return false, err(.Wrong_Type, "capabilities.paths", "field must be a JSON object", allocator)
+	}
+	if key, found := first_unknown(obj, {"read"}); found {
+		return false, err(.Unknown_Field, join_path("capabilities.paths", key, context.temp_allocator), "unknown field", allocator)
+	}
+	if read, cerr = optional_bool(obj, "read", "capabilities.paths.read", false); cerr.kind != .None {
+		return false, clone_err(cerr, allocator)
+	}
+	return read, {}
+}
+
+// load_notification_caps parses the optional `capabilities.notifications` group (0.5.0 ticket 09, prompt
+// §3): a single `show` flag granting sleipnir.notifications.show / isAvailable. Absent means deny-all; an
+// unknown field under `notifications` fails validation.
+@(private)
+load_notification_caps :: proc(caps: json.Object, allocator: runtime.Allocator) -> (show: bool, cerr: Config_Error) {
+	raw, has := caps["notifications"]
+	if !has {
+		return false, {}
+	}
+	obj, is_obj := raw.(json.Object)
+	if !is_obj {
+		return false, err(.Wrong_Type, "capabilities.notifications", "field must be a JSON object", allocator)
+	}
+	if key, found := first_unknown(obj, {"show"}); found {
+		return false, err(.Unknown_Field, join_path("capabilities.notifications", key, context.temp_allocator), "unknown field", allocator)
+	}
+	if show, cerr = optional_bool(obj, "show", "capabilities.notifications.show", false); cerr.kind != .None {
+		return false, clone_err(cerr, allocator)
+	}
+	return show, {}
+}
+
+// load_shortcut_caps parses the optional `capabilities.shortcuts` group (0.5.0 ticket 10, prompt
+// §4/§16): manage (register/unregister global shortcuts) and read (list them). Absent means deny-all;
+// an unknown field fails validation.
+@(private)
+load_shortcut_caps :: proc(caps: json.Object, allocator: runtime.Allocator) -> (manage: bool, read: bool, cerr: Config_Error) {
+	raw, has := caps["shortcuts"]
+	if !has {
+		return false, false, {}
+	}
+	obj, is_obj := raw.(json.Object)
+	if !is_obj {
+		return false, false, err(.Wrong_Type, "capabilities.shortcuts", "field must be a JSON object", allocator)
+	}
+	if key, found := first_unknown(obj, {"manage", "read"}); found {
+		return false, false, err(.Unknown_Field, join_path("capabilities.shortcuts", key, context.temp_allocator), "unknown field", allocator)
+	}
+	if manage, cerr = optional_bool(obj, "manage", "capabilities.shortcuts.manage", false); cerr.kind != .None {
+		return false, false, clone_err(cerr, allocator)
+	}
+	if read, cerr = optional_bool(obj, "read", "capabilities.shortcuts.read", false); cerr.kind != .None {
+		return false, false, clone_err(cerr, allocator)
+	}
+	return manage, read, {}
+}
+
+// load_shell_caps parses the optional `capabilities.shell` group (0.5.0 ticket 07, prompt §6/§13).
+// The presence of `openExternal` grants safe external-URL opening; its optional `schemes` array
+// lists ADDITIONAL allowed schemes beyond the fixed https/http/mailto defaults. Absent means
+// deny-all; an unknown field (under `shell` or `openExternal`) or a malformed scheme fails
+// validation.
+@(private)
+load_shell_caps :: proc(caps: json.Object, allocator: runtime.Allocator) -> (open_external: bool, schemes: []string, cerr: Config_Error) {
+	raw, has := caps["shell"]
+	if !has {
+		return false, nil, {}
+	}
+	obj, is_obj := raw.(json.Object)
+	if !is_obj {
+		return false, nil, err(.Wrong_Type, "capabilities.shell", "field must be a JSON object", allocator)
+	}
+	if key, found := first_unknown(obj, {"openExternal"}); found {
+		return false, nil, err(.Unknown_Field, join_path("capabilities.shell", key, context.temp_allocator), "unknown field", allocator)
+	}
+	oe_raw, oe_has := obj["openExternal"]
+	if !oe_has {
+		// `shell` declared but not `openExternal`: nothing is granted.
+		return false, nil, {}
+	}
+	oe_obj, oe_is_obj := oe_raw.(json.Object)
+	if !oe_is_obj {
+		return false, nil, err(.Wrong_Type, "capabilities.shell.openExternal", "field must be a JSON object", allocator)
+	}
+	if key, found := first_unknown(oe_obj, {"schemes"}); found {
+		return false, nil, err(.Unknown_Field, join_path("capabilities.shell.openExternal", key, context.temp_allocator), "unknown field", allocator)
+	}
+	list, list_err := load_string_array(oe_obj, "schemes", "capabilities.shell.openExternal.schemes", allocator)
+	if list_err.kind != .None {
+		return false, nil, list_err
+	}
+	// A configured scheme must be a syntactically valid URL scheme (RFC 3986: ALPHA then
+	// ALPHA/DIGIT/+/-/.); a malformed scheme fails validation (prompt §13 "invalid URL schemes
+	// fail") rather than being silently accepted and then rejected at runtime.
+	if bad, ok := first_malformed_scheme(list); !ok {
+		delete_string_slice(list, allocator)
+		return false, nil, err(.Wrong_Type, "capabilities.shell.openExternal.schemes", strings.concatenate({"malformed scheme: ", bad}, context.temp_allocator), allocator)
+	}
+	return true, list, {}
+}
+
+// first_malformed_scheme returns the first entry that is not a syntactically valid URL scheme;
+// ok=true when every entry is valid. Kept config-local (a tiny check) rather than importing a
+// capability package, matching first_malformed_scope for filesystem globs.
+@(private)
+first_malformed_scheme :: proc(schemes: []string) -> (bad: string, ok: bool) {
+	for scheme in schemes {
+		if scheme == "" {
+			return scheme, false
+		}
+		for r, i in scheme {
+			is_alpha := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
+			is_digit := r >= '0' && r <= '9'
+			if i == 0 {
+				if !is_alpha {
+					return scheme, false
+				}
+			} else if !is_alpha && !is_digit && r != '+' && r != '-' && r != '.' {
+				return scheme, false
+			}
+		}
+	}
+	return "", true
 }
 
 // load_tray_caps parses the optional `capabilities.tray` group (0.4.0 ticket 11, prompt §17): read
@@ -493,25 +767,31 @@ load_application_caps :: proc(caps: json.Object, allocator: runtime.Allocator) -
 }
 
 @(private)
-load_dialog_caps :: proc(caps: json.Object, allocator: runtime.Allocator) -> (open: bool, save: bool, cerr: Config_Error) {
+load_dialog_caps :: proc(caps: json.Object, allocator: runtime.Allocator) -> (open: bool, save: bool, message: bool, confirm: bool, cerr: Config_Error) {
 	raw, has := caps["dialog"]
 	if !has {
-		return false, false, {}
+		return false, false, false, false, {}
 	}
 	obj, is_obj := raw.(json.Object)
 	if !is_obj {
-		return false, false, err(.Wrong_Type, "capabilities.dialog", "field must be a JSON object", allocator)
+		return false, false, false, false, err(.Wrong_Type, "capabilities.dialog", "field must be a JSON object", allocator)
 	}
-	if key, found := first_unknown(obj, {"open", "save"}); found {
-		return false, false, err(.Unknown_Field, join_path("capabilities.dialog", key, context.temp_allocator), "unknown field", allocator)
+	if key, found := first_unknown(obj, {"open", "save", "message", "confirm"}); found {
+		return false, false, false, false, err(.Unknown_Field, join_path("capabilities.dialog", key, context.temp_allocator), "unknown field", allocator)
 	}
 	if open, cerr = optional_bool(obj, "open", "capabilities.dialog.open", false); cerr.kind != .None {
-		return false, false, clone_err(cerr, allocator)
+		return false, false, false, false, clone_err(cerr, allocator)
 	}
 	if save, cerr = optional_bool(obj, "save", "capabilities.dialog.save", false); cerr.kind != .None {
-		return false, false, clone_err(cerr, allocator)
+		return false, false, false, false, clone_err(cerr, allocator)
 	}
-	return open, save, {}
+	if message, cerr = optional_bool(obj, "message", "capabilities.dialog.message", false); cerr.kind != .None {
+		return false, false, false, false, clone_err(cerr, allocator)
+	}
+	if confirm, cerr = optional_bool(obj, "confirm", "capabilities.dialog.confirm", false); cerr.kind != .None {
+		return false, false, false, false, clone_err(cerr, allocator)
+	}
+	return open, save, message, confirm, {}
 }
 
 @(private)
@@ -537,24 +817,29 @@ load_clipboard_caps :: proc(caps: json.Object, allocator: runtime.Allocator) -> 
 }
 
 @(private)
-load_filesystem_caps :: proc(caps: json.Object, allocator: runtime.Allocator) -> (read: []string, write: []string, cerr: Config_Error) {
+load_filesystem_caps :: proc(caps: json.Object, allocator: runtime.Allocator) -> (read: []string, write: []string, watch: []string, cerr: Config_Error) {
 	raw, has := caps["filesystem"]
 	if !has {
-		return nil, nil, {}
+		return nil, nil, nil, {}
 	}
 	obj, is_obj := raw.(json.Object)
 	if !is_obj {
-		return nil, nil, err(.Wrong_Type, "capabilities.filesystem", "field must be a JSON object", allocator)
+		return nil, nil, nil, err(.Wrong_Type, "capabilities.filesystem", "field must be a JSON object", allocator)
 	}
-	if key, found := first_unknown(obj, {"read", "write"}); found {
-		return nil, nil, err(.Unknown_Field, join_path("capabilities.filesystem", key, context.temp_allocator), "unknown field", allocator)
+	if key, found := first_unknown(obj, {"read", "write", "watch"}); found {
+		return nil, nil, nil, err(.Unknown_Field, join_path("capabilities.filesystem", key, context.temp_allocator), "unknown field", allocator)
 	}
 	if read, cerr = load_string_array(obj, "read", "capabilities.filesystem.read", allocator); cerr.kind != .None {
-		return nil, nil, cerr
+		return nil, nil, nil, cerr
 	}
 	if write, cerr = load_string_array(obj, "write", "capabilities.filesystem.write", allocator); cerr.kind != .None {
 		delete_string_slice(read, allocator)
-		return nil, nil, cerr
+		return nil, nil, nil, cerr
+	}
+	if watch, cerr = load_string_array(obj, "watch", "capabilities.filesystem.watch", allocator); cerr.kind != .None {
+		delete_string_slice(read, allocator)
+		delete_string_slice(write, allocator)
+		return nil, nil, nil, cerr
 	}
 	// A scope must be a supported path variable ($APP_DATA/$APP_CONFIG/$APP_CACHE/
 	// $USER_SELECTED) or an absolute path; a malformed scope fails validation (§4)
@@ -562,14 +847,22 @@ load_filesystem_caps :: proc(caps: json.Object, allocator: runtime.Allocator) ->
 	if bad, ok := first_malformed_scope(read); !ok {
 		delete_string_slice(read, allocator)
 		delete_string_slice(write, allocator)
-		return nil, nil, err(.Wrong_Type, "capabilities.filesystem.read", strings.concatenate({"malformed scope: ", bad}, context.temp_allocator), allocator)
+		delete_string_slice(watch, allocator)
+		return nil, nil, nil, err(.Wrong_Type, "capabilities.filesystem.read", strings.concatenate({"malformed scope: ", bad}, context.temp_allocator), allocator)
 	}
 	if bad, ok := first_malformed_scope(write); !ok {
 		delete_string_slice(read, allocator)
 		delete_string_slice(write, allocator)
-		return nil, nil, err(.Wrong_Type, "capabilities.filesystem.write", strings.concatenate({"malformed scope: ", bad}, context.temp_allocator), allocator)
+		delete_string_slice(watch, allocator)
+		return nil, nil, nil, err(.Wrong_Type, "capabilities.filesystem.write", strings.concatenate({"malformed scope: ", bad}, context.temp_allocator), allocator)
 	}
-	return read, write, {}
+	if bad, ok := first_malformed_scope(watch); !ok {
+		delete_string_slice(read, allocator)
+		delete_string_slice(write, allocator)
+		delete_string_slice(watch, allocator)
+		return nil, nil, nil, err(.Wrong_Type, "capabilities.filesystem.watch", strings.concatenate({"malformed scope: ", bad}, context.temp_allocator), allocator)
+	}
+	return read, write, watch, {}
 }
 
 // first_malformed_scope returns the first scope that is neither a supported $APP_*/

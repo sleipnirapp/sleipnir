@@ -73,12 +73,24 @@ MESSAGE_INFO :: c.int(0)
 @(private)
 MESSAGE_WARNING :: c.int(1)
 @(private)
+MESSAGE_QUESTION :: c.int(2) // used by confirm() — a decision the user must answer
+@(private)
 MESSAGE_ERROR :: c.int(3)
 
-// GtkButtonsType: a single OK button — the smallest cross-platform message
-// dialog (a confirm/yes-no dialog is deliberately out of MVP-2 scope).
+// GtkButtonsType. BUTTONS_OK is a single OK button (the message dialog); BUTTONS_NONE lets confirm()
+// add its own two buttons with caller-supplied labels via gtk_dialog_add_button.
 @(private)
 BUTTONS_OK :: c.int(1)
+@(private)
+BUTTONS_NONE :: c.int(0)
+
+// GtkResponseType values confirm() assigns to its two buttons (gtkdialog.h). The confirm button
+// carries RESPONSE_OK, the cancel button RESPONSE_CANCEL; the window-manager close (delete-event)
+// yields GTK_RESPONSE_DELETE_EVENT, which — being neither OK — reads as a cancel.
+@(private)
+RESPONSE_OK :: c.int(-5)
+@(private)
+RESPONSE_CANCEL :: c.int(-6)
 
 // A printf-style format for the message body. The body is passed as the single
 // argument so a literal '%' in it is never interpreted as a format directive.
@@ -105,6 +117,7 @@ foreign gtk {
 	gtk_file_filter_set_name :: proc(filter: rawptr, name: cstring) ---
 	gtk_file_filter_add_pattern :: proc(filter: rawptr, pattern: cstring) ---
 	gtk_message_dialog_new :: proc(parent: rawptr, flags: c.int, type: c.int, buttons: c.int, message_format: cstring, #c_vararg args: ..any) -> rawptr ---
+	gtk_dialog_add_button :: proc(dialog: rawptr, button_text: cstring, response_id: c.int) -> rawptr ---
 	gtk_window_set_title :: proc(window: rawptr, title: cstring) ---
 	gtk_dialog_run :: proc(dialog: rawptr) -> c.int ---
 	gtk_widget_destroy :: proc(widget: rawptr) ---
@@ -205,6 +218,27 @@ message :: proc(parent: rawptr, title: string, body: string, level: Message_Leve
 	gtk_dialog_run(dialog)
 	gtk_widget_destroy(dialog)
 	return true
+}
+
+// Present a modal confirm (question) dialog with two buttons, parented to `parent`. `confirm_label`
+// and `cancel_label` are the button captions (the capability substitutes sane defaults for empty
+// ones before calling), the cancel button placed first so the affirmative sits where a desktop user
+// expects it. Returns (confirmed, ok): ok=false only if GTK could not create the dialog; otherwise
+// confirmed is true iff the user chose the confirm button — a cancel, or dismissing the window, is a
+// normal (confirmed=false) answer, never an error (prompt §10).
+confirm :: proc(parent: rawptr, title: string, body: string, confirm_label: string, cancel_label: string) -> (confirmed: bool, ok: bool) {
+	dialog := gtk_message_dialog_new(parent, DIALOG_MODAL_DESTROY, MESSAGE_QUESTION, BUTTONS_NONE, MSG_FORMAT, temp_cstring(body))
+	if dialog == nil {
+		return false, false
+	}
+	if title != "" {
+		gtk_window_set_title(dialog, temp_cstring(title))
+	}
+	gtk_dialog_add_button(dialog, temp_cstring(cancel_label), RESPONSE_CANCEL)
+	gtk_dialog_add_button(dialog, temp_cstring(confirm_label), RESPONSE_OK)
+	response := gtk_dialog_run(dialog)
+	gtk_widget_destroy(dialog)
+	return response == RESPONSE_OK, true
 }
 
 @(private)

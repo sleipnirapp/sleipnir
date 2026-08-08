@@ -313,7 +313,7 @@ first_duplicate_window_id :: proc(windows: []contract.Window_Decl) -> (dup: stri
 // keeps this a projection of the same config, not a separate inspection model (§26).
 @(private)
 enabled_permission_names :: proc(cfg: Capability_Config, allocator := context.allocator) -> []string {
-	out := make([dynamic]string, 0, 15, allocator)
+	out := make([dynamic]string, 0, 16, allocator)
 	add :: proc(out: ^[dynamic]string, on: bool, name: string) {
 		if on {
 			append(out, name)
@@ -321,10 +321,13 @@ enabled_permission_names :: proc(cfg: Capability_Config, allocator := context.al
 	}
 	add(&out, cfg.dialog_open, "dialog.open")
 	add(&out, cfg.dialog_save, "dialog.save")
+	add(&out, cfg.dialog_message, "dialog.message")
+	add(&out, cfg.dialog_confirm, "dialog.confirm")
 	add(&out, cfg.clipboard_read, "clipboard.readText")
 	add(&out, cfg.clipboard_write, "clipboard.writeText")
 	add(&out, len(cfg.fs_read) > 0, "filesystem.read")
 	add(&out, len(cfg.fs_write) > 0, "filesystem.write")
+	add(&out, len(cfg.fs_watch) > 0, "filesystem.watch")
 	add(&out, cfg.window_read, "window.read")
 	add(&out, cfg.window_manage, "window.manage")
 	add(&out, cfg.window_create, "window.create")
@@ -334,6 +337,13 @@ enabled_permission_names :: proc(cfg: Capability_Config, allocator := context.al
 	add(&out, cfg.menu_manage, "menu.manage")
 	add(&out, cfg.tray_read, "tray.read")
 	add(&out, cfg.tray_manage, "tray.manage")
+	add(&out, cfg.shell_open_external, "shell.openExternal")
+	add(&out, cfg.shortcuts_manage, "shortcuts.manage")
+	add(&out, cfg.shortcuts_read, "shortcuts.read")
+	add(&out, cfg.notifications_show, "notifications.show")
+	add(&out, cfg.paths_read, "paths.read")
+	add(&out, cfg.drag_drop_files, "dragDrop.files")
+	add(&out, len(cfg.deep_link_schemes) > 0, "deepLinks.read")
 	slice.sort(out[:])
 	return out[:]
 }
@@ -421,6 +431,20 @@ build_spec :: proc(app: ^App, meta: App_Meta, scope: Spec_Scope) -> contract.Spe
 	spec.permissions = capability_permissions(app)
 	spec.grants = config_grants(app.capability_config)
 	spec.fs_scopes = config_fs_scopes(app.capability_config)
+	// Configured URL-scheme policy (0.5.0 §6/§19): the effective allowlist when shell.openExternal
+	// is granted (defaults ∪ configured extras, deterministic), else empty. Same "record the
+	// configured policy" role as fs_scopes above.
+	if app.capability_config.shell_open_external {
+		spec.url_schemes = effective_url_schemes(app.capability_config, context.allocator)
+	}
+	// Configured deep-link scheme policy (0.5.0 §7/§19): the schemes the app declared for
+	// sleipnir.deepLinks. The schemes ARE the deepLinks.read grant (no default scheme, the
+	// filesystem-scope model), so the declared list is emitted directly and deterministically — the
+	// same "record the configured policy" role as fs_scopes / url_schemes above. An app that declares
+	// no scheme leaves this empty (deepLinks.read ungranted).
+	if len(app.capability_config.deep_link_schemes) > 0 {
+		spec.deep_link_schemes = slice.clone(app.capability_config.deep_link_schemes, context.allocator)
+	}
 
 	// Declarative application posture (0.4.0 ticket 12, prompt §24). Static, derived from the
 	// immutable App_Config, so it lands only in the whole-app JSON — the TS slices carry no static
@@ -520,10 +544,20 @@ config_grants :: proc(cfg: Capability_Config) -> []contract.Grant {
 		[]contract.Grant {
 			{name = "dialog.open", enabled = cfg.dialog_open},
 			{name = "dialog.save", enabled = cfg.dialog_save},
+			{name = "dialog.message", enabled = cfg.dialog_message},
+			{name = "dialog.confirm", enabled = cfg.dialog_confirm},
 			{name = "clipboard.readText", enabled = cfg.clipboard_read},
 			{name = "clipboard.writeText", enabled = cfg.clipboard_write},
 			{name = "filesystem.read", enabled = len(cfg.fs_read) > 0},
 			{name = "filesystem.write", enabled = len(cfg.fs_write) > 0},
+			{name = "filesystem.watch", enabled = len(cfg.fs_watch) > 0},
+			{name = "shell.openExternal", enabled = cfg.shell_open_external},
+			{name = "shortcuts.manage", enabled = cfg.shortcuts_manage},
+			{name = "shortcuts.read", enabled = cfg.shortcuts_read},
+			{name = "notifications.show", enabled = cfg.notifications_show},
+			{name = "paths.read", enabled = cfg.paths_read},
+			{name = "dragDrop.files", enabled = cfg.drag_drop_files},
+			{name = "deepLinks.read", enabled = len(cfg.deep_link_schemes) > 0},
 		},
 		context.allocator,
 	)
@@ -537,6 +571,9 @@ config_fs_scopes :: proc(cfg: Capability_Config) -> []contract.Fs_Scope {
 	}
 	for root in cfg.fs_write {
 		append(&out, contract.Fs_Scope{root = root, mode = "write"})
+	}
+	for root in cfg.fs_watch {
+		append(&out, contract.Fs_Scope{root = root, mode = "watch"})
 	}
 	return out[:]
 }

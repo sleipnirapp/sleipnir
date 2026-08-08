@@ -156,22 +156,69 @@ emit_capability_wrappers :: proc(b: ^strings.Builder, r: ^Resolved) {
 	copy(entries, r.capabilities[:])
 	slice.sort_by(entries, proc(a, b: Resolved_Capability) -> bool {return a.dotted < b.dotted})
 
-	// Group by the first dotted segment (dialog / clipboard / fs).
+	// Group by the first dotted segment (dialog / clipboard / fs / …).
 	groups := ordered_groups(entries[:])
 	defer delete(groups)
 	for group in groups {
 		strings.write_string(b, "export const ")
 		strings.write_string(b, group)
 		strings.write_string(b, " = {\n")
+		// Direct methods (group.leaf) first, in sorted order. A group with only direct methods emits
+		// exactly as it did before nested capability namespaces were supported — byte-identical.
 		for e in entries {
-			g, leaf := split_dotted(e.dotted)
+			g, rest := split_dotted(e.dotted)
 			if g != group {
 				continue
 			}
-			emit_wrapper_method(b, leaf, e.command, e.request, e.response, "invoke")
+			if strings.index_byte(rest, '.') >= 0 {
+				continue // a nested (group.sub.leaf) capability — emitted in its sub-object below
+			}
+			emit_wrapper_method(b, rest, e.command, e.request, e.response, "invoke")
+		}
+		// Then nested sub-namespaces (group.sub.leaf), each a nested object sorted by sub name. This is
+		// what lets a deeper capability like sleipnir:fs:watch:start map to fs.watch.start (0.5.0 ticket
+		// 12), fulfilling names.odin's "each remaining segment nests" without perturbing flat groups.
+		subgroups := capability_subgroups(entries[:], group)
+		defer delete(subgroups)
+		for sub in subgroups {
+			strings.write_string(b, "  ")
+			strings.write_string(b, sub)
+			strings.write_string(b, ": {\n")
+			for e in entries {
+				g, rest := split_dotted(e.dotted)
+				if g != group {
+					continue
+				}
+				sg, leaf := split_dotted(rest)
+				if leaf == "" || sg != sub {
+					continue // a direct method, or a different sub-namespace
+				}
+				strings.write_string(b, "  ") // extra indent inside the nested object
+				emit_wrapper_method(b, leaf, e.command, e.request, e.response, "invoke")
+			}
+			strings.write_string(b, "  },\n")
 		}
 		strings.write_string(b, "};\n\n")
 	}
+}
+
+// capability_subgroups returns the distinct nested sub-namespaces within `group` (the middle segment of
+// a group.sub.leaf capability) in sorted order. Empty for a group whose capabilities are all direct
+// group.leaf methods — which is every capability group before 0.5.0's fs.watch.
+@(private)
+capability_subgroups :: proc(entries: []Resolved_Capability, group: string) -> [dynamic]string {
+	out := make([dynamic]string, 0, 0)
+	for e in entries {
+		g, rest := split_dotted(e.dotted)
+		if g != group || strings.index_byte(rest, '.') < 0 {
+			continue
+		}
+		sub, _ := split_dotted(rest)
+		if !contains_str(out[:], sub) {
+			append(&out, sub)
+		}
+	}
+	return out
 }
 
 // emit_wrapper_method writes one promise-returning wrapper method. An empty request

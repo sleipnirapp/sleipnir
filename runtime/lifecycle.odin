@@ -241,8 +241,11 @@ request_exit :: proc(app: ^App, reason: Application_Exit_Reason) -> Error {
 @(private)
 shutdown_sequence :: proc(app: ^App) {
 	shutdown_tasks(app) // 2
+	shutdown_watchers(app) // 2b
 	shutdown_windows(app) // 3
 	shutdown_tray(app) // 4
+	shutdown_shortcuts(app) // 4b
+	shutdown_notifications(app) // 4c
 	shutdown_menus(app) // 5
 	fs_auth_revoke_all(app) // 6
 	drain_events(app) // 7
@@ -264,6 +267,37 @@ shutdown_windows :: proc(app: ^App) { window_close_all(app) }
 // after this, then frees the tray's Odin memory; it no-ops when there is no tray or on a second call.
 @(private)
 shutdown_tray :: proc(app: ^App) { tray_registry_free(app) }
+
+// ticket 10: unbind every registered global shortcut and close the native portal session. Like the
+// tray, shortcuts are NOT children of any window — the compositor holds their bindings, so they must
+// be released explicitly here (the portal also auto-closes the session when the client leaves the
+// bus, but we release deterministically rather than relying on process exit — AGENTS.md). Ordered
+// right after the tray (both are app-owned, non-window native resources); the whole-order finalisation
+// is ticket 19's. shortcut_registry_free unbinds all, closes the session, and frees the Odin records;
+// it no-ops on a second call. UI-thread-only, where the portal session must be driven.
+// ticket 12: stop every filesystem watcher and join the inotify reader thread. Ordered right after the
+// tasks (step 2b, before the windows): watchers are application-owned background resources that emit
+// through the event channel, so — exactly like a task worker — the reader thread must be joined before
+// app state is freed (§30/X6), and joining it early guarantees no watch event is delivered into a page
+// that is being torn down (emit's Running-only guard drops any that races). It is placed BEFORE
+// fs_auth_revoke_all (step 6) for the same reason the task join is. watch_registry_free stops the
+// backend, closes the inotify session, joins the thread and frees the records; it no-ops on a second
+// call. There are NO persistent watchers (prompt §8) — nothing survives this. UI-thread-only.
+@(private)
+shutdown_watchers :: proc(app: ^App) { watch_registry_free(app) }
+
+@(private)
+shutdown_shortcuts :: proc(app: ^App) { shortcut_registry_free(app) }
+
+// ticket 09: close the notification session (unsubscribe the daemon's activation/closed signals and drop
+// the session-bus connection reference). Like the tray and shortcuts, the notification session is an
+// app-owned, non-window native resource, so it is released explicitly here rather than left to process
+// exit (AGENTS.md). Shown notifications are the daemon's (the user's) and are not reclaimed. Ordered right
+// after the shortcuts (all three are app-owned native resources); the whole-order finalisation is ticket
+// 19's. notification_registry_free forgets every mapping, removes materialised icon temp files, and closes
+// the session; it no-ops on a second call. UI-thread-only.
+@(private)
+shutdown_notifications :: proc(app: ^App) { notification_registry_free(app) }
 
 // ticket 10: free the installed-menu records. The native menubars are children of their windows and
 // were already destroyed by shutdown_windows (step 3), so nothing native is touched here — this

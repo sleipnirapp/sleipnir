@@ -133,8 +133,9 @@ happen** (prompt §11).
 
 ## Window & application control from TypeScript
 
-Ten reserved capabilities back the `sleipnir.window.*` / `sleipnir.application.*` TypeScript
-namespaces. They are registered in `register_builtins` (via
+Twenty reserved capabilities back the `sleipnir.window.*` / `sleipnir.application.*` TypeScript
+namespaces (the ten below plus the 0.5.0 richer window controls in the following table). They are
+registered in `register_builtins` (via
 `register_window_application_capabilities`), each **denied by default**, and each funnels through the
 **same `dispatch()` → `authorize()` gate** as any other capability. A hand-typed
 `sleipnir:window:destroy` reaches the same choke point as the generated wrapper — **raw invoke
@@ -157,16 +158,37 @@ apply defaults, delegate to the tested window/lifecycle ops. No platform logic l
 The metadata these return, and the status semantics behind show/hide/focus/close/destroy, are the
 low-level window model in [windows.md](windows.md); this doc does not restate them.
 
+**Richer window controls (0.5.0)** add ten more operations on the *same* namespace and the *same*
+`window.read` / `window.manage` permissions — no new grant. Their coordinate/availability semantics
+and events live in [windows.md](windows.md#richer-window-controls-050); in short: `setTitle`,
+`getSize`, `setSize`, `minimize`, `maximize`, `restore` and `setResizable` ship on GNOME/Wayland,
+while `setPosition`, `getPosition` and `setAlwaysOnTop` return `WINDOW_OPERATION_UNAVAILABLE`
+(the compositor owns placement and stacking — honest, never faked).
+
+| Command | Permission | Purpose |
+|---|---|---|
+| `sleipnir:window:set-title` | `window.manage` | change the native title |
+| `sleipnir:window:get-size` | `window.read` | read the current logical size |
+| `sleipnir:window:set-size` | `window.manage` | resize (geometry validated → `INVALID_WINDOW_GEOMETRY`) |
+| `sleipnir:window:minimize` | `window.manage` | iconify |
+| `sleipnir:window:maximize` | `window.manage` | maximize |
+| `sleipnir:window:restore` | `window.manage` | un-maximize + un-minimize |
+| `sleipnir:window:set-resizable` | `window.manage` | toggle user resizability |
+| `sleipnir:window:get-position` | `window.read` | `WINDOW_OPERATION_UNAVAILABLE` on Wayland |
+| `sleipnir:window:set-position` | `window.manage` | `WINDOW_OPERATION_UNAVAILABLE` on Wayland |
+| `sleipnir:window:set-always-on-top` | `window.manage` | `WINDOW_OPERATION_UNAVAILABLE` on Wayland |
+
 ### Permission model
 
 The smallest set that still draws meaningful boundaries (prompt §8/§19):
 
 ```text
-window.read       get / list                              read window metadata
-window.manage     show / hide / focus / close / destroy   drive an existing window
-window.create     create                                  mint a new window
-application.read   get-info                                read application info
-application.exit   exit                                    ask the application to shut down
+window.read       get / list / get-size / get-position                                  read window metadata
+window.manage     show / hide / focus / close / destroy / set-title / set-size /        drive an existing window
+                  minimize / maximize / restore / set-resizable / set-position / set-always-on-top
+window.create     create                                                                mint a new window
+application.read   get-info                                                             read application info
+application.exit   exit                                                                 ask the application to shut down
 ```
 
 These are declared in `sleipnir.json`'s `window` / `application` capability groups (see

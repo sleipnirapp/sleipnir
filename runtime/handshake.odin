@@ -123,6 +123,33 @@ register_builtins :: proc(app: ^App) {
 	// prompt §13/§14).
 	register_menu_events(app)
 
+	// Seed the reserved global-shortcut activation event (sleipnir:shortcuts:activated) so a shortcut
+	// activation's emit passes the enforced-emit check and it appears in the generated contract (0.5.0
+	// ticket 10, prompt §4).
+	register_shortcut_events(app)
+
+	// Seed the reserved notification activation event (sleipnir:notifications:activated) so a notification
+	// click's emit passes the enforced-emit check and it appears in the generated contract (0.5.0 ticket
+	// 09, prompt §3).
+	register_notification_events(app)
+
+	// Seed the reserved drag-drop events (sleipnir:drag-drop:entered / :left / :dropped) so a file-drop's
+	// emit passes the enforced-emit check and they appear in the generated contract (0.5.0 ticket 11,
+	// prompt §5). Drag-drop is event-driven with no reserved command, so it registers events only.
+	register_drag_drop_events(app)
+
+	// Seed the reserved filesystem-watch event (sleipnir:fs:watch:event) so the inotify reader thread's
+	// emits pass the enforced-emit check and it appears in the generated contract (0.5.0 ticket 12,
+	// prompt §8). Watching is command-driven (start/get/list/stop) but its change notifications are a
+	// reserved event, like the shortcut/notification activation events.
+	register_fs_watch_events(app)
+
+	// Seed the reserved deep-link event (sleipnir:deep-links:opened) so a received later-link's emit passes
+	// the enforced-emit check and it appears in the generated contract (0.5.0 ticket 13, prompt §7). Deep
+	// links are half command-driven (getInitial) and half event-driven (later links), like a mix of the
+	// shortcut command + activation event.
+	register_deep_link_events(app)
+
 	// Register the permission-gated window & application control capabilities (create/get/list/
 	// show/hide/focus/close/destroy, get-info/exit) so the TS sleipnir.window / sleipnir.application
 	// namespaces have their reserved commands, each denied by default until the build grants it
@@ -140,4 +167,19 @@ register_builtins :: proc(app: ^App) {
 	// each denied by default until the build grants tray.read / tray.manage (0.4.0 ticket 11,
 	// prompt §17/§32).
 	register_tray_capabilities(app)
+
+	// Register the permission-gated global-shortcut capabilities (register / unregister / list) so the TS
+	// sleipnir.shortcuts namespace has its reserved commands, each denied by default until the build grants
+	// shortcuts.manage / shortcuts.read (0.5.0 ticket 10, prompt §4/§32).
+	register_shortcut_capabilities(app)
+
+	// Register the permission-gated notification capabilities (show / is-available) so the TS
+	// sleipnir.notifications namespace has its reserved commands, each denied by default until the build
+	// grants notifications.show (0.5.0 ticket 09, prompt §3/§32).
+	register_notification_capabilities(app)
+
+	// Register the permission-gated deep-link capability (get-initial) so the TS sleipnir.deepLinks
+	// namespace has its reserved command, denied by default until the build grants deepLinks.read (0.5.0
+	// ticket 13, prompt §7/§32).
+	register_deep_link_capabilities(app)
 }

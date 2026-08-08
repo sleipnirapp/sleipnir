@@ -13,10 +13,11 @@ package clipboard
 //
 //	err := clipboard.write_text(app, "Hello")
 //	value, err := clipboard.read_text(app) // caller owns `value`
+//	present, err := clipboard.has_text(app) // presence, without reading
 //	clipboard.clear(app)
 //
-// Scope (brief lines 794–800): text only — read, write, and clear. Images, HTML
-// and custom formats are deliberately out of MVP-2.
+// Scope (brief lines 794–800): text only — read, write, presence, and clear. Images,
+// HTML and custom formats are deliberately out of scope.
 //
 // THREADING: clipboard access is UI-thread-bound (GTK is not thread-safe, and a
 // read spins a nested event loop to fetch the selection). Call these on the UI
@@ -62,6 +63,21 @@ read_text :: proc(window: rawptr) -> (text: string, err: Error) {
 		return "", .Failed
 	}
 	return r.text, .None
+}
+
+// Report whether the system clipboard holds text, without reading its contents (a
+// presence check, not a read — it never copies the text). Returns .No_Window for a
+// nil window, .Failed when the backend could not reach the clipboard, or (present,
+// .None) otherwise. UI-thread-only.
+has_text :: proc(window: rawptr) -> (present: bool, err: Error) {
+	if window == nil {
+		return false, .No_Window
+	}
+	found, ok := native.has_text(window)
+	if !ok {
+		return false, .Failed
+	}
+	return found, .None
 }
 
 // Clear the system clipboard (replaces its contents with empty text — the portable
