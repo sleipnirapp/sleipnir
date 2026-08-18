@@ -48,8 +48,8 @@ INSPECT_CAPS := []contract.Capability_Spec {
 inspect_sample_spec :: proc() -> contract.Spec {
 	return contract.Spec {
 		app_name = "Sleipnir Tray Monitor",
-		app_version = "0.4.0-alpha",
-		runtime_version = "0.4.0-alpha",
+		app_version = "0.5.0-alpha",
+		runtime_version = "0.5.0-alpha",
 		protocol_version = 1,
 		lifetime = "explicit-exit",
 		startup = "windowless",
@@ -77,7 +77,7 @@ inspect_renders_lifecycle_windows_tray_menus :: proc(t: ^testing.T) {
 	out := render_inspect(spec, &r, facts, context.temp_allocator)
 
 	expect_contains(t, out, "Application: Sleipnir Tray Monitor")
-	expect_contains(t, out, "Runtime: 0.4.0-alpha")
+	expect_contains(t, out, "Runtime: 0.5.0-alpha")
 	expect_contains(t, out, "Protocol: 1")
 
 	// Lifecycle: live status + declared lifetime/startup.

@@ -153,9 +153,9 @@ NS_CAPS := []Capability_Spec {
 sample_spec :: proc() -> Spec {
 	return Spec {
 		app_name = "Sample",
-		app_version = "0.4.0-alpha",
+		app_version = "0.5.0-alpha",
 		app_identifier = "com.example.sample",
-		runtime_version = "0.4.0-alpha",
+		runtime_version = "0.5.0-alpha",
 		sdk_compatibility = "@sleipnir/runtime",
 		protocol_version = 1,
 		lifetime = "exit-on-last-window-close",
@@ -310,6 +310,38 @@ ts_api_emits_command_wrappers :: proc(t: ^testing.T) {
 }
 
 @(test)
+ts_api_omits_unused_imports_when_app_has_no_commands_or_events :: proc(t: ^testing.T) {
+	// An app that uses only reserved built-in capabilities (e.g. the capability showcase)
+	// registers no commands of its own and declares no events, so the per-app api file must
+	// import neither `invoke` nor `listen` — a strict `tsc` (noUnusedLocals) rejects an unused
+	// import, which would break the production build. Regression for the 0.5.0 release-hardening
+	// showcase build.
+	spec := Spec {
+		runtime_version = "0.5.0-alpha",
+	}
+	r, _ := build(spec, context.temp_allocator)
+	defer resolved_destroy(&r)
+	ts := emit_app_api_ts(&r, context.temp_allocator)
+	testing.expect(t, !strings.contains(ts, "invoke"))
+	testing.expect(t, !strings.contains(ts, "listen"))
+	testing.expect(t, !strings.contains(ts, "import {"))
+}
+
+@(test)
+ts_api_imports_only_invoke_when_app_has_commands_but_no_events :: proc(t: ^testing.T) {
+	// Commands without events → `invoke` is used, `listen` is not, so only `invoke` is imported.
+	spec := Spec {
+		runtime_version = "0.5.0-alpha",
+		commands        = SAMPLE_COMMANDS,
+	}
+	r, _ := build(spec, context.temp_allocator)
+	defer resolved_destroy(&r)
+	ts := emit_app_api_ts(&r, context.temp_allocator)
+	testing.expect(t, strings.contains(ts, "import { invoke } from \"@sleipnir/runtime\";"))
+	testing.expect(t, !strings.contains(ts, "listen"))
+}
+
+@(test)
 ts_runtime_api_emits_capability_groups :: proc(t: ^testing.T) {
 	spec := sample_spec()
 	r, _ := build(spec, context.temp_allocator)
@@ -398,7 +430,7 @@ ts_runtime_api_emits_reserved_namespaces :: proc(t: ^testing.T) {
 	// serves them: the generated universal slice must expose each as its own namespace object
 	// (prompt §25), with the wire name and typed payloads wired through.
 	spec := Spec {
-		runtime_version = "0.4.0-alpha",
+		runtime_version = "0.5.0-alpha",
 		capabilities    = NS_CAPS,
 		errors          = SAMPLE_ERRORS,
 	}

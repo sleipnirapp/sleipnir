@@ -6,6 +6,45 @@ Sleipnir lets you build a native desktop application backend in [Odin](https://o
 while using any Vite-compatible frontend framework. It is inspired by Tauri and Wails,
 but intentionally small and explicit.
 
+## 0.5.0-alpha — Native Capability Library
+
+Sleipnir ships a first-party **native capability library**: nine OS capabilities, each
+implemented in Odin, described by the deterministic contract and the generated TypeScript, and
+gated by the same centralized `authorize()` choke point (**raw `invoke` cannot bypass
+permissions**). Every capability is **deny-by-default** — inert until its grant is declared in
+`sleipnir.json` — and reports its runtime **availability** honestly, distinct from permission:
+where the platform cannot deliver a capability, the runtime returns a structured `*_UNAVAILABLE`
+error and never fakes success.
+
+```ts
+import { shell, notifications, shortcuts, paths, listen } from "@sleipnir/runtime";
+
+await shell.openExternal({ url: "https://odin-lang.org" });     // validated, no shell
+await notifications.show({ title: "Build finished", body: "0 errors" });
+const dirs = await paths.getApplicationDirectories();           // { data, config, cache, resources }
+await shortcuts.register({ id: "toggle", accelerator: "Ctrl+Shift+Space" });
+listen("sleipnir:shortcuts:activated", (e) => console.log("fired", e.accelerator));
+```
+
+The capabilities, and the shared model behind them:
+
+- **Safe external URLs** — [external-urls.md](docs/external-urls.md)
+- **Application directories** — [application-directories.md](docs/application-directories.md)
+- **Desktop notifications** — [notifications.md](docs/notifications.md)
+- **Global shortcuts** — [global-shortcuts.md](docs/global-shortcuts.md)
+- **File drag-and-drop** — [drag-and-drop.md](docs/drag-and-drop.md)
+- **Filesystem watchers** — [filesystem-watchers.md](docs/filesystem-watchers.md)
+- **Deep links** — [deep-links.md](docs/deep-links.md)
+- **Richer window controls** — [window-controls.md](docs/window-controls.md)
+- **Richer dialogs** — [dialogs.md](docs/dialogs.md)
+- The shared **capability descriptor & authoring pattern** — [native-capabilities.md](docs/native-capabilities.md)
+- The runtime **availability model** — [capability-availability.md](docs/capability-availability.md)
+- Honest **per-capability Linux limitations** — [platform-support.md](docs/platform-support.md)
+
+Everything is exercised end-to-end by the `examples/capability-showcase` reference app, built
+entirely on the public SDK. Linux is the tested platform; macOS and Windows seams stay portable
+but unimplemented.
+
 ## 0.4.0-alpha — Resident Application Model
 
 Sleipnir separates the lifetime of the **application** from the lifetime of any individual
