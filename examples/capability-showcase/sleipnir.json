@@ -1,0 +1,36 @@
+{
+  "productName": "Sleipnir Capability Showcase",
+  "identifier": "dev.sleipnir.capability-showcase",
+  "version": "0.5.0-alpha",
+  "build": {
+    "beforeDevCommand": "npm --prefix frontend run dev",
+    "beforeBuildCommand": "npm --prefix frontend run build",
+    "devUrl": "http://localhost:5173",
+    "frontendDist": "./frontend/dist",
+    "odinEntry": ".",
+    "outputDir": "./build",
+    "linkLibraries": ["gtk+-3.0"]
+  },
+  "capabilities": {
+    "window": { "read": true, "manage": true },
+    "application": { "read": true, "exit": true },
+    "notifications": { "show": true },
+    "shortcuts": { "manage": true, "read": true },
+    "dragDrop": { "files": true },
+    "deepLinks": { "schemes": ["showcase"] },
+    "filesystem": {
+      "read": ["$APP_DATA", "$APP_CONFIG", "$APP_CACHE", "$USER_SELECTED"],
+      "write": ["$APP_DATA", "$USER_SELECTED"],
+      "watch": ["$APP_DATA"]
+    },
+    "shell": { "openExternal": { "schemes": ["https", "http", "mailto"] } },
+    "paths": { "read": true },
+    "dialog": { "message": true, "confirm": true }
+  },
+  "window": {
+    "title": "Sleipnir Capability Showcase",
+    "width": 820,
+    "height": 900,
+    "resizable": true
+  }
+}
