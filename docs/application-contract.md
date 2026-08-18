@@ -335,14 +335,32 @@ Enabled capabilities:         # granted permissions (deny-by-default), dotted, s
   dialog.open
   ...
 
+Availability:                 # 0.5.0 §2: each capability's runtime status, SEPARATE from "Enabled" (enabled ≠ available)
+  shell.openExternal             available
+  deepLinks.getInitial           unavailable   the "deepLinks.getInitial" capability backend is not available on this system
+  ...                            # non-available rows carry a short, user-safe reason; states: available / unavailable / unsupported / permission-denied
+
+External URL schemes:         # 0.5.0 §21: the shell.openExternal allowlist (defaults ∪ configured); omitted when empty
+  https
+  ...
+
+Deep-link schemes:            # the deepLinks.read allowlist (the schemes ARE the grant); omitted when empty
+  sleipnir-demo
+
+Filesystem scopes:            # read/write scopes only; omitted when the app declares none
+  read  $APP_DATA/**
+  write $APP_DATA/**
+
+Filesystem watch scopes:      # the distinct filesystem.watch scope list (ticket 12); omitted when empty
+  $APP_DATA/**
+
 Native TypeScript APIs:       # namespace-mapped names, one per registered sleipnir:* capability
   sleipnir.dialog.openFile
   ...
 
-Filesystem scopes:            # omitted when the app declares no scopes
-  read  $APP_DATA/**
-  write $APP_DATA/**
-  ...
+Long-lived resources:         # 0.5.0 §21: capability-owned resources that must be released; `(none)` when none
+  File_Watcher  fs.watch (release with fs.watch.stop)
+  Shortcut      shortcuts (release with shortcuts.unregister)
 
 Platform support:
   linux   tested
@@ -350,6 +368,19 @@ Platform support:
   windows planned
 ```
 
-Before rendering, inspect re-checks the two shared-metadata invariants create() already enforces
-(`validate_lifetime_startup`, unique declared-window ids) and exits non-zero with a clear message
-rather than printing a misleading report (prompt §26 "detect invalid combinations / duplicate IDs").
+The **Availability** section is computed by the same `list_capabilities` model the
+`sleipnir:runtime:list-capabilities` query serves (platform → probe → permission precedence, §2) — so
+availability stays a *runtime* view, never baked into the deterministic contract JSON (a probe result
+is machine-dependent). `render_inspect` stays pure: the availability list and the live facts are
+projected in `do_inspect` and passed in.
+
+Before rendering, inspect re-checks — over the runtime-accessible metadata — the invariants create()
+and config loading already enforce, exiting non-zero with a clear message rather than printing a
+misleading report (prompt §26 / §21 "detect invalid combinations / schemes / watcher scopes /
+unsupported APIs"): `validate_lifetime_startup`, unique declared-window ids, well-formed URL and
+deep-link schemes (the shared RFC-3986 check), well-formed watch scopes, and every registered
+capability being runtime-tested on the build platform. These restate guarantees made earlier — the
+well-formed 0.5.0 configs never trip them; like the duplicate-window-id gate they guard a future
+mis-registration. The authoritative scheme/scope validation lives at config load in the scoped
+packages (which the runtime must not import), so inspect restates only the part reachable from the
+runtime package.

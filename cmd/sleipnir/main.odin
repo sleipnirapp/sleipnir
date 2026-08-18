@@ -28,7 +28,9 @@ usage:
     sleipnir generate [project] [--check] regenerate the app's contract + TypeScript
                                           (--check: verify up-to-date, write nothing)
     sleipnir inspect  [project]           print the app's lifecycle, windows, tray, menus,
-                                          capabilities and native APIs
+                                          capabilities, availability, configured policy
+                                          (URL / deep-link / watch scopes), native APIs and
+                                          long-lived resources
 
     project   path to a sleipnir.json file, or a directory containing one
               (default: ./sleipnir.json)

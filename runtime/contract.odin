@@ -139,13 +139,39 @@ do_inspect :: proc(app: ^App, meta: App_Meta) -> int {
 		return 1
 	}
 
+	// Restated scheme / scope / platform invariants (prompt §21 "detect invalid schemes / watcher
+	// scopes / unsupported APIs"). Config loading already rejects a malformed URL or deep-link scheme,
+	// an ill-formed watch scope, and — via the platform-tested rule — a capability the current platform
+	// cannot back, all before create() lets the app reach generate mode. So these restate the SAME
+	// guarantees over the runtime-accessible metadata at the inspection boundary (never a second config
+	// model), refusing to render a misleading report rather than trusting the input blindly. Like the
+	// duplicate-window-id gate above, the well-formed 0.5.0 configs never trip them.
+	if bad, found := first_invalid_url_scheme(app.capability_config.url_schemes); found {
+		fmt.eprintfln("[sleipnir:inspect] invalid external URL scheme: %q", bad)
+		return 1
+	}
+	if bad, found := first_invalid_deep_link_scheme(app.capability_config.deep_link_schemes); found {
+		fmt.eprintfln("[sleipnir:inspect] invalid deep-link scheme: %q", bad)
+		return 1
+	}
+	if bad, found := first_invalid_watch_scope(app.capability_config.fs_watch); found {
+		fmt.eprintfln("[sleipnir:inspect] invalid filesystem watch scope: %q", bad)
+		return 1
+	}
+	if bad, found := first_unsupported_capability(full.capabilities); found {
+		fmt.eprintfln("[sleipnir:inspect] capability not supported on %s: %s", PLATFORM, bad)
+		return 1
+	}
+
 	// The static facts inspect shows on top of the shared contract: the live lifecycle status (the
-	// app is in Created here — inspect never starts the loop), and the tray's visibility + static
-	// menu size. Both read the same immutable App_Config build_spec walked, so this is a projection
-	// for rendering, not a separate inspection model (§26).
+	// app is in Created here — inspect never starts the loop), the tray's visibility + static menu
+	// size, and each capability's runtime availability (§2, from the shared list_capabilities model).
+	// All read the same registries/config build_spec walked, so this is a projection for rendering, not
+	// a separate inspection model (§21).
 	facts := Inspect_Facts {
 		status              = application_status_string(application_status(app)),
 		enabled_permissions = enabled_permission_names(app.capability_config, context.allocator),
+		availability        = list_capabilities(app, context.allocator),
 		tray_menu_items     = -1,
 	}
 	if t, ok := app.config.tray.?; ok {
@@ -167,6 +193,10 @@ Inspect_Facts :: struct {
 	tray_visible:        bool,
 	tray_menu_items:     int, // top-level items in the static tray menu; < 0 when no tray is declared
 	enabled_permissions: []string,
+	// Each registered capability's runtime availability (0.5.0 §2), computed by list_capabilities — the
+	// SAME model the sleipnir:runtime:list-capabilities query serves. Kept in the facts (not walked
+	// inside render_inspect) because the availability probe needs the ^App; the renderer stays pure.
+	availability:        []Capability_Info,
 }
 
 // render_inspect builds the §26 human report from the shared metadata (`spec` + resolved `r`) plus
@@ -242,6 +272,61 @@ render_inspect :: proc(
 		}
 	}
 
+	// Availability: each registered capability's runtime status (§2), computed by the SAME model the
+	// sleipnir:runtime:list-capabilities query serves — available / unavailable / unsupported /
+	// permission-denied. Reported SEPARATELY from "Enabled capabilities" above precisely so a reader can
+	// tell a granted-but-unavailable capability apart from an available-but-ungranted one (enabled ≠
+	// available, §2). A non-available row carries its short, user-safe reason.
+	fmt.sbprintln(&b)
+	fmt.sbprintln(&b, "Availability:")
+	if len(facts.availability) == 0 {
+		fmt.sbprintln(&b, "  (none)")
+	} else {
+		for info in facts.availability {
+			if info.reason == "" {
+				fmt.sbprintfln(&b, "  %-30s %s", info.name, info.status)
+			} else {
+				fmt.sbprintfln(&b, "  %-30s %-17s %s", info.name, info.status, info.reason)
+			}
+		}
+	}
+
+	// Configured policy the build permits (§21): the external-URL scheme allowlist, the deep-link scheme
+	// allowlist, the filesystem read/write scopes, and the filesystem WATCH scopes — each shown only
+	// when the app declared any (the scope-free-omits-the-section shape). Watch scopes are a distinct
+	// 0.5.0 policy — an independent scope list (ticket 12) — so they render as their own section rather
+	// than mixed into the read/write scopes.
+	if len(spec.url_schemes) > 0 {
+		fmt.sbprintln(&b)
+		fmt.sbprintln(&b, "External URL schemes:")
+		for s in spec.url_schemes {
+			fmt.sbprintfln(&b, "  %s", s)
+		}
+	}
+	if len(spec.deep_link_schemes) > 0 {
+		fmt.sbprintln(&b)
+		fmt.sbprintln(&b, "Deep-link schemes:")
+		for s in spec.deep_link_schemes {
+			fmt.sbprintfln(&b, "  %s", s)
+		}
+	}
+	if fs_has_mode(spec.fs_scopes, false) {
+		fmt.sbprintln(&b)
+		fmt.sbprintln(&b, "Filesystem scopes:")
+		for s in spec.fs_scopes {
+			if s.mode == "watch" {continue}
+			fmt.sbprintfln(&b, "  %-5s %s", s.mode, s.root)
+		}
+	}
+	if fs_has_mode(spec.fs_scopes, true) {
+		fmt.sbprintln(&b)
+		fmt.sbprintln(&b, "Filesystem watch scopes:")
+		for s in spec.fs_scopes {
+			if s.mode != "watch" {continue}
+			fmt.sbprintfln(&b, "  %s", s.root)
+		}
+	}
+
 	// Native TypeScript APIs: every registered sleipnir:* capability, by its dotted SDK name.
 	fmt.sbprintln(&b)
 	fmt.sbprintln(&b, "Native TypeScript APIs:")
@@ -254,13 +339,18 @@ render_inspect :: proc(
 		fmt.sbprintfln(&b, "  %s", n)
 	}
 
-	// Filesystem scopes: only when the app declared any (a scope-free app omits the section, matching
-	// the §26 example shape).
-	if len(spec.fs_scopes) > 0 {
-		fmt.sbprintln(&b)
-		fmt.sbprintln(&b, "Filesystem scopes:")
-		for s in spec.fs_scopes {
-			fmt.sbprintfln(&b, "  %-5s %s", s.mode, s.root)
+	// Long-lived resources: the capability-owned resources that outlive a single call and MUST be
+	// released (§21) — a filesystem watcher (File_Watcher: a background inotify thread) and a global
+	// shortcut (Shortcut: a portal binding). Detected from the registered capabilities in `spec` (a
+	// projection of the shared metadata, not a separate model); each names how the frontend releases it.
+	resources := long_lived_resources(spec, context.temp_allocator)
+	fmt.sbprintln(&b)
+	fmt.sbprintln(&b, "Long-lived resources:")
+	if len(resources) == 0 {
+		fmt.sbprintln(&b, "  (none)")
+	} else {
+		for res in resources {
+			fmt.sbprintfln(&b, "  %-13s %s (release with %s)", res.type_name, res.owner, res.release)
 		}
 	}
 
@@ -304,6 +394,131 @@ first_duplicate_window_id :: proc(windows: []contract.Window_Decl) -> (dup: stri
 		seen[w.id] = true
 	}
 	return "", false
+}
+
+// first_invalid_url_scheme / first_invalid_deep_link_scheme return the first configured scheme that is
+// not a well-formed RFC-3986 scheme (empty, a non-letter lead, or a bad character), or ok=false when
+// all are valid. Both reuse the runtime-local deep_link_scheme_valid — the SAME RFC-3986 check the shell
+// capability and config loader carry their own copies of (the runtime must not import the capabilities
+// packages, so it cannot share theirs). They exist so inspect restates §21's "detect invalid schemes"
+// at its boundary; config loading already rejects a malformed scheme first.
+@(private)
+first_invalid_url_scheme :: proc(schemes: []string) -> (string, bool) {
+	for s in schemes {
+		if !deep_link_scheme_valid(s) {
+			return s, true
+		}
+	}
+	return "", false
+}
+
+@(private)
+first_invalid_deep_link_scheme :: proc(schemes: []string) -> (string, bool) {
+	for s in schemes {
+		if !deep_link_scheme_valid(s) {
+			return s, true
+		}
+	}
+	return "", false
+}
+
+// first_invalid_watch_scope returns the first ill-formed filesystem watch scope, or ok=false when all
+// are well-formed. The AUTHORITATIVE watch-scope validation (root token, containment, symlink policy)
+// lives in the scoped filesystem package config loading enforces — which the runtime must not import —
+// so, like the scheme checks, inspect restates only the well-formedness reachable from here: a scope
+// must be non-empty and free of an embedded NUL.
+@(private)
+first_invalid_watch_scope :: proc(scopes: []string) -> (string, bool) {
+	for s in scopes {
+		if s == "" {
+			return s, true
+		}
+		for r in s {
+			if r == 0 {
+				return s, true
+			}
+		}
+	}
+	return "", false
+}
+
+// cap_current_platform_state returns the capability's declared support state ("tested"/"compiles"/
+// "planned") for the platform this build targets.
+@(private)
+cap_current_platform_state :: proc(p: contract.Platforms) -> string {
+	when PLATFORM == "linux" {
+		return p.linux
+	} else when PLATFORM == "macos" {
+		return p.macos
+	} else when PLATFORM == "windows" {
+		return p.windows
+	} else {
+		return ""
+	}
+}
+
+// first_unsupported_capability returns the first registered capability the current build platform does
+// not implement (its platform state is not "tested"), or ok=false when every capability is supported
+// here. It restates, at the inspection boundary, the rule that a capability served on this platform must
+// be runtime-tested on it (AGENTS.md; §2 "unsupported never silently succeeds") — inspect refuses to
+// render a report advertising an API the platform cannot back. Every 0.5.0 capability is linux-tested,
+// so this never trips today; like the duplicate-window-id gate it guards a future mis-registration.
+@(private)
+first_unsupported_capability :: proc(caps: []contract.Capability_Spec) -> (string, bool) {
+	for c in caps {
+		if cap_current_platform_state(c.platforms) != "tested" {
+			name, _ := capability_public_name(c.command, context.temp_allocator)
+			return name, true
+		}
+	}
+	return "", false
+}
+
+// fs_has_mode reports whether any scope's mode is (watch=true) or is not (watch=false) the watch mode.
+// Lets inspect render the read/write scopes and the watch scopes as separate sections, each omitted
+// when it would be empty.
+@(private)
+fs_has_mode :: proc(scopes: []contract.Fs_Scope, watch: bool) -> bool {
+	for s in scopes {
+		if (s.mode == "watch") == watch {
+			return true
+		}
+	}
+	return false
+}
+
+// FS_WATCH_START_COMMAND is a runtime-local copy of the filesystem-watch start command name. The watch
+// capability is registered from the scoped filesystem package (ticket 12) the runtime must not import,
+// so — like deep_link_scheme_valid's copy of the scheme check — inspect names the command here to detect
+// the File_Watcher resource without crossing the package boundary.
+FS_WATCH_START_COMMAND :: "sleipnir:fs:watch:start"
+
+// One long-lived resource type an application's capabilities can own. `type_name` is the wire resource
+// type (File_Watcher / Shortcut), `owner` the capability namespace that creates it, `release` the method
+// that frees it.
+Resource_Line :: struct {
+	type_name: string,
+	owner:     string,
+	release:   string,
+}
+
+// long_lived_resources projects the registered capabilities in `spec` into the resource types that
+// outlive a single call and must be released (§21). It is a pure scan of the shared metadata — the
+// presence of the resource-creating command IS the signal — so it stays a projection, never a separate
+// inspection model. Today two capabilities own such a resource: fs.watch.start creates a File_Watcher,
+// and shortcuts.register creates a Shortcut.
+@(private)
+long_lived_resources :: proc(spec: contract.Spec, allocator := context.allocator) -> []Resource_Line {
+	out := make([dynamic]Resource_Line, 0, 2, allocator)
+	for c in spec.capabilities {
+		switch c.command {
+		case FS_WATCH_START_COMMAND:
+			append(&out, Resource_Line{type_name = "File_Watcher", owner = "fs.watch", release = "fs.watch.stop"})
+		case SHORTCUTS_REGISTER_COMMAND:
+			append(&out, Resource_Line{type_name = "Shortcut", owner = "shortcuts", release = "shortcuts.unregister"})
+		}
+	}
+	return out[:]
 }
 
 // enabled_permission_names lists the dotted permission names the config actually granted, sorted for
