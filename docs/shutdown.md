@@ -5,11 +5,26 @@ inside), [threading-and-lifecycle.md](threading-and-lifecycle.md) (thread owners
 loop), [tasks.md](tasks.md) (workers are cancelled + joined here), [error-model.md](error-model.md)
 (`RUNTIME_SHUTTING_DOWN`), [filesystem.md](filesystem.md) (temporary authorizations revoked here).
 
-0.4.0-alpha tears an application down in a **fixed, documented order**, never by relying on process
+Sleipnir tears an application down in a **fixed, documented order**, never by relying on process
 termination (AGENTS.md: "Do not rely on process termination for cleanup"). This doc is the
 authoritative reference for that order and the guarantees it buys. The sequence lives in
 `runtime/lifecycle.odin` (`shutdown_sequence`); `run()` drives it. Platform state: **Linux tested**;
 macOS / Windows planned.
+
+The 0.4.0 order (tasks → windows → tray → menus → filesystem authorizations) is extended in 0.5.0 by
+the long-lived-resource capabilities: **filesystem watchers** (step 2b), **global shortcuts** (4b) and
+**notifications** (4c). Each capability ticket added its own hook; ticket 19 fixes their relative
+order against the 0.4.0 steps and locks the **combined** order with a whole-order test.
+
+Two 0.5.0 capabilities deliberately add **no hook**, because they own no new long-lived native
+resource:
+
+- **Drag-and-drop** (ticket 11): its only persistent state is the `fs_auth` grants a drop mints, and
+  those are revoked by the existing step 6 (a dropped path is byte-for-byte a dialog-selected one).
+  The native drag-dest dies with its window at step 3.
+- **Deep links** (ticket 13): they own no thread, session or registry. Reception is refused once the
+  state is `>= .Stopping` (the same ordinal guard as step 1), and the stored initial-link string is
+  freed by `free_app_memory` in `destroy()`.
 
 The sequence runs while the app is in `Stopping`, **after** the native event loop has returned. It
 is idempotent: every hook no-ops on a second run, so re-entering it is safe and every native
@@ -51,7 +66,10 @@ order precisely so this ordinal check means "shutting down or later"):
 - application-command `dispatch` returns `RUNTIME_SHUTTING_DOWN` once `state >= .Stopping`
   (`commands.odin`); the reserved capability and task-control paths carry their own shutdown-aware
   semantics ahead of that guard;
-- window / tray / menu operations refuse the same way.
+- window / tray / menu operations refuse the same way;
+- the 0.5.0 capability operations refuse the same way — starting a filesystem watcher, registering a
+  global shortcut, showing a notification and accepting a deep link each carry the `>= .Stopping`
+  guard, so no new capability resource can be created once cleanup has begun.
 
 Because `begin_shutdown` published `Stopping` before the sequence started, no new work can enter
 once cleanup begins. This step exists in the order as the named invariant, not as code.
@@ -92,6 +110,24 @@ step 3 — it must be destroyed explicitly here. `tray_registry_free` **drops th
 first**, so no tray-menu activation can fire after this point, then frees the tray's Odin memory. It
 no-ops when there is no tray or on a second call.
 
+### 4b. Unbind global shortcuts + close the session — `shutdown_shortcuts` → `shortcut_registry_free`
+
+Like the tray, global shortcuts (`sleipnir.shortcuts`, ticket 10) are **not children of any window** —
+the compositor holds their bindings through the XDG GlobalShortcuts portal. Every binding is released
+and the portal session is closed here, **deterministically**, rather than relying on the portal's
+client-exit auto-close (AGENTS.md: "Do not rely on process termination for cleanup"). The bindings are
+dropped and the session niled first, so no `Activated` callback can fire afterward. Ordered right after
+the tray — both are app-owned, non-window native resources. `shortcut_registry_free` is idempotent.
+
+### 4c. Close the notification session — `shutdown_notifications` → `notification_registry_free`
+
+The notification session (`sleipnir.notifications`, ticket 09) is the last app-owned, non-window native
+resource: the freedesktop `org.freedesktop.Notifications` D-Bus signals (`ActionInvoked` / `NotificationClosed`)
+are unsubscribed and the session-bus connection dropped here, so no activation or closed callback can
+race the teardown. Every stable-id mapping and materialised icon temp file is forgotten; the session is
+niled. Already-shown notifications belong to the daemon (the user) and are **not** reclaimed. Ordered
+right after the shortcuts. `notification_registry_free` is idempotent.
+
 ### 5. Destroy native menus — `shutdown_menus` → `menu_registry_free`
 
 The native menubars were children of their windows and were **already freed at step 3**. So this
@@ -102,7 +138,9 @@ by construction — and no-ops if run again.
 
 Revoked **after** the workers are joined (step 2), because a task body may hold a temporary grant (a
 Notes-import worker reads through one). Revoking earlier could race a live worker; revoking here
-cannot, because there are no live workers left.
+cannot, because there are no live workers left. This same step also revokes **drag-drop's
+dropped-path grants** (ticket 11) — a dropped path is a dialog-selected path, so it needs no hook of
+its own.
 
 ### 7. drain / reject queued events — `drain_events`, a deliberate no-op
 
@@ -140,6 +178,9 @@ still refuses once the view is `nil` or the state is `Destroyed`).
 | **Application state outlives tasks** | Step 2 joins every worker before any free (3–6) runs, so no worker touches app state after it is torn down. |
 | **No WebView eval after destroy** | Post-`Running` emits return `false` (Running-only guard); `emit_lifecycle` additionally refuses once the view is `nil` or `Destroyed`. |
 | **No tray callback after destroy** | Step 4 drops the tray's native handle *before* freeing, so no tray-menu activation can fire afterward. |
+| **No shortcut / notification callback after teardown** | Steps 4b/4c close the portal shortcut session and unsubscribe the notification D-Bus signals, dropping each handle before freeing, so no `Activated` / `ActionInvoked` callback can fire afterward. |
+| **No watch event after teardown** | Step 2b joins the single inotify reader thread before any state frees, and a change racing into `Stopping` is dropped by `emit`'s Running-only guard. |
+| **No new capability resource once stopping** | Every 0.5.0 capability op (watch / shortcut / notification / deep-link) carries the `>= .Stopping` guard (step 1), so none can be created after cleanup begins. |
 | **Windows can't emit after removal** | Step 3 empties the window registry, so no window can be emitted to or targeted. |
 | **Pending frontend commands get a structured error** | A command racing into `Stopping` is refused with `RUNTIME_SHUTTING_DOWN` by the dispatch guard — the invoke is answered synchronously, never left dangling (step 7). |
 | **Repeated shutdown is safe** | `begin_shutdown`'s atomic `Running → Stopping` claim is first-wins; later callers get `false` and change nothing, and the exit reason is frozen by the winner. |
@@ -159,6 +200,20 @@ Headless, no WebView opened — the app is kept out of `Running` so worker emits
   never touching the WebView.
 - `app_command_refused_during_stopping` — the same command runs before shutdown and is refused with
   `RUNTIME_SHUTTING_DOWN` during `Stopping`, proving the guard is scoped to the shutting-down state.
+- `shutdown_sequence_releases_every_capability_resource_once` — the **whole-order** assertion: with an
+  active task, a filesystem watcher, a global shortcut, a shown notification and a dropped-path grant
+  all live at once, one sequence pass releases every one of them (watcher stopped, shortcut unbound,
+  notification mappings cleared, dropped grant revoked, worker joined) each **exactly once** — a second
+  pass releases nothing again — and the exit reason/code the shutdown was claimed with is preserved
+  through the whole teardown.
+
+Each capability also has its **own** shutdown unit (per-hook, in isolation), which the whole-order test
+above complements rather than replaces: `watch_registry_free_stops_and_clears` +
+`watch_ops_refused_during_shutdown` (`watch_test.odin`); `shortcut_registry_free_unbinds_and_clears` +
+`shortcut_ops_refused_during_shutdown` (`shortcuts_test.odin`);
+`notification_registry_free_clears_and_is_idempotent` + `notification_show_refused_during_shutdown`
+(`notifications_test.odin`); `dragdrop_shutdown_revokes_dropped_grants` (`dragdrop_test.odin`);
+`deep_link_refused_during_shutdown` (`deeplinks_test.odin`).
 
 The first-wins / reason-freezing claim is covered separately by the state-machine tests
 (`runtime/state_machine_test.odin`): `begin_shutdown_claims_and_records_reason`,

@@ -206,38 +206,61 @@ request_exit :: proc(app: ^App, reason: Application_Exit_Reason) -> Error {
 
 // The deterministic shutdown sequence (prompt §30). Runs while the app is Stopping, after the
 // native loop has returned, in a fixed, documented order that respects the toolkit constraints.
-// Every subsystem is now real (windows/tray/menus/tasks all exist), so each step below does its
+// Every subsystem is real — the 0.4.0 windows/tray/menus/tasks AND the 0.5.0 long-lived-resource
+// capabilities (filesystem watchers, global shortcuts, notifications) — so each step below does its
 // actual work; the order is what the guarantees depend on and is what the shutdown tests lock in
 // (shutdown_test.odin, prompt §34 "Shutdown"). Idempotent: every hook no-ops on a second run, so
 // re-entering the sequence is safe and every native resource is released exactly once.
 //
+// Ticket 19 (0.5.0) finalises the COMBINED order: each 0.5.0 resource ticket added its own hook
+// (2b watchers, 4b shortcuts, 4c notifications); this is where their relative order against the
+// 0.4.0 steps is fixed and locked by the whole-order test. Two 0.5.0 capabilities deliberately add
+// NO hook: drag-drop's only persistent state is fs_auth grants, revoked by the existing step 6
+// (its drag-dest dies with the widget at step 3); deep links own no thread/session/registry — the
+// `>= .Stopping` guard refuses new links and `free_app_memory` frees the stored initial link.
+//
 // Order and why it is this order:
-//   1. reject new commands/tasks/windows/tray/menus  — already enforced by the `>= .Stopping`
-//      state guard at each registration/start/dispatch site (tasks.task_start, window/tray/menu
-//      ops, and application command dispatch), so there is nothing to do at this step: no new
-//      work can enter once begin_shutdown moved the state to Stopping BEFORE this runs.
-//   2. cancel + join task workers                    — shutdown_tasks. Workers are cancelled and
-//      JOINED here, first, so the application state provably OUTLIVES every task (prompt §30 /
-//      X6): nothing frees below runs while a worker is still touching app state. A worker that
-//      finishes during the join emits its terminal event, but emit's Running-only guard drops it
-//      (state is Stopping) — no eval into a page that is about to be torn down.
-//   3. close/destroy all windows                     — shutdown_windows → window_close_all.
-//      Secondary windows' native handles are destroyed (their in-window menubars are children and
-//      die with them); the main window's shared handle is left for destroy() to free once. After
-//      this the registry is empty, so no window can emit or be targeted.
-//   4. destroy the tray                              — shutdown_tray. The tray is NOT a child of
-//      any window, so its native indicator must be destroyed explicitly here; the handle is
-//      dropped first so no tray-menu activation can fire after this point.
-//   5. destroy native menus                          — shutdown_menus. The native menubars were
-//      already freed with their windows at step 3, so this frees only the Odin menu records — no
-//      native call, correct by construction.
-//   6. revoke temporary filesystem authorizations    — fs_auth_revoke_all, after the workers are
-//      joined (a task body may hold a temporary grant, so revoking earlier could race it — S5/X6).
-//   7. drain/reject queued events                    — drain_events. In this architecture there is
-//      nothing to drain: see its own note. Kept as the ordered step-7 seam so the invariant has a
-//      named home and the order stays complete.
-//   8. release platform resources / stop the loop     — destroy() frees the WebView; the loop has
-//      already returned here. emit stopped (best-effort — the loop can no longer pump it).
+//   1.  reject new commands/tasks/windows/tray/menus/capabilities — already enforced by the
+//       `>= .Stopping` state guard at each registration/start/dispatch site (tasks.task_start,
+//       window/tray/menu ops, watch/shortcut/notification/deep-link ops, and application command
+//       dispatch), so there is nothing to do at this step: no new work can enter once
+//       begin_shutdown moved the state to Stopping BEFORE this runs.
+//   2.  cancel + join task workers                   — shutdown_tasks. Workers are cancelled and
+//       JOINED here, first, so the application state provably OUTLIVES every task (prompt §30 /
+//       X6): nothing frees below runs while a worker is still touching app state. A worker that
+//       finishes during the join emits its terminal event, but emit's Running-only guard drops it
+//       (state is Stopping) — no eval into a page that is about to be torn down.
+//   2b. stop filesystem watchers + join the reader   — shutdown_watchers. Ordered right after the
+//       task workers and before any state frees, for the SAME reason: the single inotify reader
+//       thread emits change events through the event channel, so it must be joined before its app
+//       state is freed; a change racing into Stopping is dropped by emit's Running-only guard. No
+//       persistent watchers survive (prompt §8).
+//   3.  close/destroy all windows                    — shutdown_windows → window_close_all.
+//       Secondary windows' native handles are destroyed (their in-window menubars are children and
+//       die with them); the main window's shared handle is left for destroy() to free once. After
+//       this the registry is empty, so no window can emit or be targeted.
+//   4.  destroy the tray                             — shutdown_tray. The tray is NOT a child of
+//       any window, so its native indicator must be destroyed explicitly here; the handle is
+//       dropped first so no tray-menu activation can fire after this point.
+//   4b. unbind global shortcuts + close the session  — shutdown_shortcuts. Like the tray, an
+//       app-owned non-window native resource: the compositor holds the bindings, so they are
+//       released explicitly (rather than relying on the portal's client-exit auto-close). The
+//       handles are dropped first so no activation can fire afterward.
+//   4c. close the notification session               — shutdown_notifications. The last app-owned
+//       non-window native resource: the daemon signals are unsubscribed and the session-bus
+//       connection dropped, so no activation/closed callback can fire after this point. Shown
+//       notifications are the user's and are not reclaimed.
+//   5.  destroy native menus                         — shutdown_menus. The native menubars were
+//       already freed with their windows at step 3, so this frees only the Odin menu records — no
+//       native call, correct by construction.
+//   6.  revoke temporary filesystem authorizations   — fs_auth_revoke_all, after the workers are
+//       joined (a task body may hold a temporary grant, so revoking earlier could race it — S5/X6).
+//       This also revokes drag-drop's dropped-path grants (a dropped path is a dialog-selected one).
+//   7.  drain/reject queued events                   — drain_events. In this architecture there is
+//       nothing to drain: see its own note. Kept as the ordered step-7 seam so the invariant has a
+//       named home and the order stays complete.
+//   8.  release platform resources / stop the loop    — destroy() frees the WebView; the loop has
+//       already returned here. emit stopped (best-effort — the loop can no longer pump it).
 @(private)
 shutdown_sequence :: proc(app: ^App) {
 	shutdown_tasks(app) // 2
@@ -252,9 +275,9 @@ shutdown_sequence :: proc(app: ^App) {
 	emit_lifecycle(app, EVENT_APP_STOPPED, exit_event(app)) // 8 (best-effort)
 }
 
-// Shutdown hooks for subsystems that do not exist yet. Present as named seams so the
-// shutdown order is complete and the later tickets have an obvious, single place to hook in
-// (rather than editing the ordered sequence itself). Intentionally empty today.
+// The individual shutdown hooks. Each is a named seam so the ordered sequence above reads as the
+// order and each subsystem owns its own teardown; every hook is idempotent (handle dropped + niled,
+// registry emptied) so the whole sequence is safe to run twice. All are UI-thread-only.
 // ticket 05: unregister and free every window record so the registry reflects that all windows are
 // gone. The single main window's native handle is still destroyed by destroy() (webview.destroy);
 // ticket 06 folds per-window native destroy into window_close_all once there can be more than one.
