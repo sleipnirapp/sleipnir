@@ -2,9 +2,19 @@
 
 All notable changes to Sleipnir are recorded here.
 
-## [Unreleased] — Native Capability Library
+## [0.5.0-alpha] — Native Capability Library
 
-Work toward `0.5.0-alpha`. The version bump itself is deferred to release hardening.
+This release turns the 0.4.0 capability *foundation* into a first-party native
+**capability library**: one shared capability descriptor and a runtime availability model,
+then nine native capabilities — safe external URLs, application directories, desktop
+notifications, global shortcuts, file drag-and-drop, filesystem watchers, deep links, richer
+window controls and richer dialogs (plus clipboard extensions) — each flowing through the same
+`dispatch()` → `authorize()` gate, described by the deterministic contract and the generated
+TypeScript, and cleaned up deterministically at shutdown. Linux is the tested platform; macOS
+and Windows seams stay portable but unimplemented. See
+[native-capabilities.md](docs/native-capabilities.md),
+[capability-availability.md](docs/capability-availability.md) and
+[platform-support.md](docs/platform-support.md).
 
 ### Added
 
@@ -149,16 +159,48 @@ Work toward `0.5.0-alpha`. The version bump itself is deferred to release harden
   the tested Linux/WebKitGTK backend. The wire carries a message level and plain button captions, never a
   toolkit response id. See [dialogs.md](docs/dialogs.md).
 
-### Deferred to release hardening
+- **Native Capability Showcase reference app** — a reference application (built entirely on the
+  public SDK) that renders and exercises every capability end-to-end, the release-validation
+  vehicle for this milestone. See [examples/capability-showcase](examples/capability-showcase).
 
-- **Native Capability Showcase reference app** (spec §22) is not yet built. Every capability above carries
-  headless unit tests, but `shell`, `paths` and `fs.watch` are not yet registered in any example, so their
-  end-to-end runtime validation (external URL opening, watcher creation, application-directory inspection)
-  is deferred to the Showcase. Tracked as a follow-up.
-- **README capability overview** (spec §28) and the recommended per-capability focused docs are deferred;
-  the authoritative reference for this release is [native-capabilities.md](docs/native-capabilities.md).
-- **`dragDrop.text` / URL drops** — only file drops ship this release; text and URL drops are documented as
-  not-yet-implemented rather than faked.
+### Changed
+
+- The deterministic contract and the generated TypeScript additively describe every new
+  capability, event, error code and permission, plus two new top-level policy lists
+  (`urlSchemes`, `deepLinkSchemes`). No capability-specific generator code was added — every
+  capability flows through the one shared descriptor.
+- Version bumped **0.4.0-alpha → 0.5.0-alpha** from the single source of truth
+  (`RUNTIME_VERSION`) and propagated to the CLI, the SDK package (`@sleipnir/runtime`) and its
+  lockfile, the example configs, the generated contracts and TypeScript, the handshake, the
+  `inspect` output and the docs. `PROTOCOL_VERSION` and the contract `schemaVersion` stay
+  **1** — every 0.5.0 change is additive, so a 0.4.0 consumer that ignores unknown keys still
+  reads the contract.
+
+### Compatibility
+
+- **No breaking changes.** Every 0.5.0 change is additive: new capabilities, permissions,
+  TypeScript namespaces, events, error codes and the two policy lists. A 0.4.0-alpha
+  application compiles and runs unchanged; the new capabilities are inert until their grants
+  are declared in `sleipnir.json` (deny-by-default).
+
+### Known limitations (Linux)
+
+- **Global shortcuts on GNOME/Wayland may bind inactive.** The runtime does not yet export a
+  Wayland parent-window handle at bind time and ships no installed matching `.desktop`, so the
+  compositor commonly registers the shortcut without a trigger. The runtime reports this
+  honestly as `SHORTCUT_UNAVAILABLE` — never a fake grab. On-screen activation while unfocused
+  is a documented follow-up. See [global-shortcuts.md](docs/global-shortcuts.md) and
+  [platform-support.md](docs/platform-support.md).
+- **`window.setPosition` / `getPosition` / `setAlwaysOnTop` are unavailable on Wayland** (the
+  compositor owns placement and stacking); they return `WINDOW_OPERATION_UNAVAILABLE` rather
+  than silently no-op. See [window-controls.md](docs/window-controls.md).
+- **Deep-link OS registration is documented, not shipped.** Reception of a launch URL (via
+  `argv`) is implemented and tested; installing a `.desktop` scheme handler and second-instance
+  forwarding are planned for a later release. See [deep-links.md](docs/deep-links.md).
+- **`dragDrop.text` / URL drops** — only file drops ship this release; text and URL drops are
+  documented as not-yet-implemented rather than faked.
+- **macOS and Windows are not implemented.** Platform seams stay portable but unimplemented; no
+  cross-platform support is claimed. See [platform-support.md](docs/platform-support.md).
 
 ## [0.4.0-alpha] — Resident Application Model
 

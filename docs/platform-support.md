@@ -11,14 +11,42 @@ macOS:   planned
 Windows: planned
 ```
 
-**Linux is the tested platform for the whole 0.4.0-alpha surface:** the application lifecycle and
+**Linux is the tested platform for the whole 0.5.0-alpha surface:** the application lifecycle and
 lifetime policy, the window registry and its lifecycle/events, the multi-window frontend runtime,
 native dialogs, clipboard and scoped filesystem, background tasks, native menus (in-window
-`GtkMenuBar`) and the system tray (StatusNotifierItem via `libayatana-appindicator3`). The system
-tray requires a StatusNotifierItem host; where none is present it degrades honestly to
-`TRAY_UNAVAILABLE` and shows no fake tray (see [system-tray.md](system-tray.md)). The on-screen
-render of windows, menus and the tray is validated by the `examples/tray-monitor` reference app on a
-real display.
+`GtkMenuBar`), the system tray (StatusNotifierItem via `libayatana-appindicator3`) and the whole
+0.5.0 **native capability library** (below). The system tray requires a StatusNotifierItem host;
+where none is present it degrades honestly to `TRAY_UNAVAILABLE` and shows no fake tray (see
+[system-tray.md](system-tray.md)). The on-screen render of windows, menus and the tray is validated
+by the `examples/tray-monitor` reference app, and the whole capability library by the
+`examples/capability-showcase` reference app, on a real display.
+
+### Native capability availability (Linux)
+
+Availability is distinct from permission and is computed at runtime (see
+[capability-availability.md](capability-availability.md)). Every capability degrades **honestly** —
+where the platform cannot deliver it, the runtime reports `*_UNAVAILABLE` and never fakes success.
+On the tested GNOME 50 / Wayland target:
+
+| Capability | Linux state | Honest degradation |
+| --- | --- | --- |
+| Safe external URLs (`shell.openExternal`) | tested | `OPEN_EXTERNAL_FAILED` if no opener ([external-urls.md](external-urls.md)) |
+| Application directories (`paths.*`) | tested | `CAPABILITY_UNAVAILABLE` if no identifier ([application-directories.md](application-directories.md)) |
+| Desktop notifications (`notifications.*`) | tested | `NOTIFICATIONS_UNAVAILABLE` if no daemon ([notifications.md](notifications.md)) |
+| Filesystem watchers (`fs.watch.*`) | tested | scope-checked; `WATCHER_CREATION_FAILED` at the seam ([filesystem-watchers.md](filesystem-watchers.md)) |
+| Richer window controls (`window.setTitle`/`setSize`/`minimize`/`maximize`/`restore`/`setResizable`) | tested | `WINDOW_OPERATION_FAILED` at the seam ([window-controls.md](window-controls.md)) |
+| Window placement/stacking (`window.setPosition`/`getPosition`/`setAlwaysOnTop`) | present, unavailable on Wayland | `WINDOW_OPERATION_UNAVAILABLE` (compositor owns placement) |
+| Richer dialogs (`dialog.message`/`confirm`) | tested | `DIALOG_FAILED` at the seam ([dialogs.md](dialogs.md)) |
+| Clipboard (`clipboard.readText`/`writeText`/`hasText`/`clear`) | tested | `CLIPBOARD_READ_FAILED`/`CLIPBOARD_WRITE_FAILED` |
+| File drag-and-drop (`sleipnir:drag-drop:*`) | tested | `DRAG_DROP_UNAVAILABLE` if the drop target cannot install ([drag-and-drop.md](drag-and-drop.md)) |
+| Deep links (`deepLinks.*`) | reception tested; OS scheme registration planned | `DEEP_LINK_UNAVAILABLE` after shutdown ([deep-links.md](deep-links.md)) |
+| Global shortcuts (`shortcuts.*`) | backend tested; on-screen unfocused activation not yet validated on GNOME/Wayland | `SHORTCUT_UNAVAILABLE`, never a fake grab ([global-shortcuts.md](global-shortcuts.md)) |
+
+**Global shortcuts** deserve a specific note: the XDG GlobalShortcuts portal backend is proven, but
+the runtime does not yet export a Wayland parent-window handle at bind time and ships no installed
+matching `.desktop`, so on GNOME/Wayland the compositor commonly binds the shortcut inactive. That is
+surfaced as `SHORTCUT_UNAVAILABLE` — the honest state — and firing a shortcut on-screen while the app
+is unfocused is a documented follow-up, not a shipped-and-validated behaviour this release.
 
 Requirements (prompt §27): Linux native-capability implementations must run; Linux dialogs, clipboard,
 and filesystem scopes must be **runtime-tested**; dev mode and embedded production mode must work;
@@ -33,7 +61,7 @@ release. `platforms` availability appears per-capability in the contract and in 
 ### Single source + propagation
 
 `RUNTIME_VERSION` (`runtime/handshake.odin:24`) is the **single authoritative source**, currently
-**`"0.4.0-alpha"`**. There is no generated/derived version machinery (the mirror surface is tiny and
+**`"0.5.0-alpha"`**. There is no generated/derived version machinery (the mirror surface is tiny and
 Odin/npm live in different toolchains); symbol-following consumers auto-track, and the few string
 mirrors are hand-carried on each bump:
 
@@ -41,17 +69,18 @@ mirrors are hand-carried on each bump:
   (these fail otherwise — the intended catch).
 - SDK `package.json` version (`frontend/packages/runtime/package.json`) + its `package-lock.json`
   mirror.
-- Example/reference-app `sleipnir.json` versions (`examples/notes`, `examples/tray-monitor`) — these
-  are *application* versions that happen to track the framework in-repo.
+- Example/reference-app `sleipnir.json` versions (`examples/notes`, `examples/tray-monitor`,
+  `examples/capability-showcase`, and the repo-root `sleipnir.json` hello config) — these are
+  *application* versions that happen to track the framework in-repo.
 - Regenerated, never hand-edited: the generated contract JSON (`sleipnir generate <app>` embeds
   `runtimeVersion` from `RUNTIME_VERSION` and the app version from its `sleipnir.json`). The
   `runtime-slice` and `generate --check` drift guards fail if a committed artifact is stale.
 
 **`PROTOCOL_VERSION` stays `1`** (`runtime/protocol.odin`) and the contract `schemaVersion` stays `1`
-— every 0.4.0-alpha change is **additive** (new application lifetime/startup keys, the static
-window/tray entries, new capability/event/error entries), so a 0.3.0 consumer that ignores unknown
-keys still reads the contract. Don't bump the protocol or schema merely because the framework version
-changes.
+— every 0.5.0-alpha change is **additive** (new capability/event/error/permission entries plus the
+two top-level policy lists `urlSchemes` and `deepLinkSchemes`), so a 0.4.0 consumer that ignores
+unknown keys still reads the contract. Don't bump the protocol or schema merely because the framework
+version changes.
 
 **Left untouched** (documented choices, not oversights): `config/config_test.odin` `0.1.0` is fixture
 data; `frontend/**/package.json` `0.0.0` scaffolds are private, never published.

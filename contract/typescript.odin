@@ -71,11 +71,19 @@ emit_app_contract_ts :: proc(r: ^Resolved, allocator := context.allocator) -> st
 emit_app_api_ts :: proc(r: ^Resolved, allocator := context.allocator) -> string {
 	b := strings.builder_make(allocator)
 	w_ts_header(&b)
+	// Import only the primitives the file actually uses, so a strict `tsc` (noUnusedLocals)
+	// accepts the generated file. `invoke` is used only when the app registers its own
+	// commands; `listen` only when it declares its own events. An app that uses only reserved
+	// built-in capabilities (whose wrappers live in the universal runtime slice) registers
+	// neither, so no primitive is imported at all.
+	needs_invoke := len(r.commands) > 0
 	needs_listen := len(r.events) > 0
-	if needs_listen {
+	if needs_invoke && needs_listen {
 		strings.write_string(&b, "import { invoke, listen } from \"@sleipnir/runtime\";\n")
-	} else {
+	} else if needs_invoke {
 		strings.write_string(&b, "import { invoke } from \"@sleipnir/runtime\";\n")
+	} else if needs_listen {
+		strings.write_string(&b, "import { listen } from \"@sleipnir/runtime\";\n")
 	}
 	if type_count(r) > 0 {
 		strings.write_string(&b, "import type * as t from \"./sleipnir-contract.ts\";\n")

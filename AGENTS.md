@@ -156,6 +156,20 @@ Capabilities must expose the smallest cross-platform API that can be implemented
 
 Do not expose unrestricted filesystem or shell access by default.
 
+Every capability registers through the one shared capability descriptor. Do not add a parallel per-capability metadata structure or a capability-specific generator.
+
+Every capability declares its availability, computed at runtime and distinct from permission. An enabled grant never implies availability. An unavailable or unsupported capability must fail explicitly with a structured error; it must never silently succeed or fake success.
+
+Capability events use the shared typed event system. A native callback must never invoke arbitrary Odin or TypeScript, and a native handle must never cross the bridge.
+
+Long-lived capability resources are owned by the application and released deterministically during shutdown.
+
+Opening an external URL validates its scheme and hands the URL to the operating-system opener as data. Never construct a shell command to open it.
+
+A path delivered by drag-and-drop is granted only temporary, revocable authorization, exactly as a dialog-selected path is.
+
+Filesystem watchers respect the same scope containment as read and write access.
+
 ## Dependencies
 
 Every dependency adds maintenance and portability cost.
