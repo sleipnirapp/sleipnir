@@ -129,11 +129,11 @@ Watch_Session :: struct {
 
 // --- backend seam (production) ------------------------------------------------
 
-// Build the production filesystem-watch backend: FSEvents, reached through the App's lazily-opened session.
-// Availability is unconditional on macOS (FSEvents is a system service). Named to match the create() call
-// site shared with the Linux inotify factory.
+// Build the production filesystem-watch backend for this platform: FSEvents on macOS, reached through the
+// App's lazily-opened session. Availability is unconditional on macOS (FSEvents is a system service). The
+// Linux sibling (watch_linux.odin) provides the same-named factory backed by inotify.
 @(private)
-inotify_watch_backend :: proc(app: ^App) -> Watch_Backend {
+native_watch_backend :: proc(app: ^App) -> Watch_Backend {
 	return Watch_Backend {
 		available = proc(user_data: rawptr) -> bool {
 			return true
@@ -168,19 +168,27 @@ fse_start :: proc(app: ^App, id: string, path: string, recursive: bool, kinds: W
 	w := new(Fse_Watch, app.allocator)
 	w.app = app
 	w.id = strings.clone(id, app.allocator)
-	w.target = strings.clone(path, app.allocator)
 	w.is_dir = os.is_dir(path)
-	if w.is_dir {
-		w.dir = strings.clone(path, app.allocator)
-	} else {
-		// A single-file watch observes the file's containing directory (FSEvents watches directories),
-		// filtered back to the exact target in fse_should_emit.
-		parent := filepath.dir(path)
-		w.dir = strings.clone(parent, app.allocator)
-		delete(parent)
-	}
 	w.recursive = recursive
 	w.kinds = kinds
+
+	// FSEvents delivers symlink-RESOLVED paths (e.g. /tmp/x arrives as /private/tmp/x on macOS), so the
+	// watched directory must be resolved to the same canonical form before delivered paths are filtered
+	// against it in fse_should_emit — otherwise the prefix check never matches and every event is dropped.
+	// The directory (the watched path itself, or a file's parent) is resolved; the file target keeps that
+	// canonical directory plus the leaf name (the file may not exist yet, so it is not realpath'd directly).
+	raw_dir := w.is_dir ? path : filepath.dir(path)
+	defer if !w.is_dir { delete(raw_dir) }
+	resolved_dir := raw_dir
+	if real, rerr := os.get_absolute_path(raw_dir, context.temp_allocator); rerr == nil {
+		resolved_dir = real
+	}
+	w.dir = strings.clone(resolved_dir, app.allocator)
+	if w.is_dir {
+		w.target = strings.clone(resolved_dir, app.allocator)
+	} else {
+		w.target = strings.concatenate({resolved_dir, "/", filepath.base(path)}, app.allocator)
+	}
 
 	// Build the single-element CFArray of paths for FSEvents.
 	cpath := strings.clone_to_cstring(w.dir, context.temp_allocator)
@@ -230,8 +238,10 @@ fse_start :: proc(app: ^App, id: string, path: string, recursive: bool, kinds: W
 	return true
 }
 
-// The reader thread: schedule the stream on THIS thread's run loop, start it, signal ready, then run the
-// loop until stop() stops it.
+// The reader thread: schedule the stream on THIS thread's run loop, start it, signal ready, run the loop
+// until stop() stops it, then tear the stream down HERE — every FSEventStream op (schedule/start/stop/
+// invalidate/release) happens on the one thread that owns the run loop, so there is no cross-thread stream
+// access.
 @(private)
 fse_worker :: proc(t: ^thread.Thread) {
 	w := (^Fse_Watch)(t.data)
@@ -239,11 +249,16 @@ fse_worker :: proc(t: ^thread.Thread) {
 	FSEventStreamScheduleWithRunLoop(w.stream, w.run_loop, kCFRunLoopDefaultMode)
 	FSEventStreamStart(w.stream)
 	sync.sema_post(&w.ready)
-	CFRunLoopRun() // blocks until CFRunLoopStop (from fse_stop) unwinds it
+	CFRunLoopRun() // blocks until CFRunLoopStop (from fse_teardown) unwinds it
+	// Torn down on this thread — the stream was scheduled on this run loop.
+	FSEventStreamStop(w.stream)
+	FSEventStreamInvalidate(w.stream)
+	FSEventStreamRelease(w.stream)
+	w.stream = nil
 }
 
-// Stop watching `id`: stop its run loop (unblocking the worker), join the thread, tear down the stream, and
-// free the record. Runs under the app watch_mutex (via the seam). A no-op on an unknown id.
+// Stop watching `id`: stop its run loop (unblocking the worker, which then tears the stream down), join the
+// thread, and free the record. Runs under the app watch_mutex (via the seam). A no-op on an unknown id.
 @(private)
 fse_stop :: proc(app: ^App, id: string) {
 	s := app.watch_session
@@ -263,15 +278,11 @@ fse_stop :: proc(app: ^App, id: string) {
 	fse_free_watch(w, app.allocator)
 }
 
-// Stop the stream + run loop and join the worker thread. Ordered so the worker's CFRunLoopRun returns.
+// Stop the worker's run loop (which makes it tear the stream down and return) and join it. Only the run
+// loop is touched cross-thread — CFRunLoopStop is thread-safe; the stream itself is only ever touched on
+// the worker thread.
 @(private)
 fse_teardown :: proc(w: ^Fse_Watch) {
-	if w.stream != nil {
-		FSEventStreamStop(w.stream)
-		FSEventStreamInvalidate(w.stream)
-		FSEventStreamRelease(w.stream)
-		w.stream = nil
-	}
 	if w.run_loop != nil {
 		CFRunLoopStop(w.run_loop)
 	}

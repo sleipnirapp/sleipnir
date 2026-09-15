@@ -60,13 +60,14 @@ Watch_Session :: struct {
 
 // --- backend seam (production) ------------------------------------------------
 
-// Build the production filesystem-watch backend: inotify, reached through the App's lazily-opened
-// session. `user_data` is the ^App. Availability is unconditional on Linux — inotify is a kernel
-// feature present everywhere — and the session opens on the first watcher; a start that cannot open the
-// session or add the watch returns false (WATCHER_CREATION_FAILED). The procs are plain and
-// non-capturing, matching the codebase's seam style (shortcut/notification backends).
+// Build the production filesystem-watch backend for this platform: inotify on Linux, reached through the
+// App's lazily-opened session. `user_data` is the ^App. Availability is unconditional on Linux — inotify
+// is a kernel feature present everywhere — and the session opens on the first watcher; a start that cannot
+// open the session or add the watch returns false (WATCHER_CREATION_FAILED). The procs are plain and
+// non-capturing, matching the codebase's seam style (shortcut/notification backends). The Darwin sibling
+// (watch_darwin.odin) provides the same-named factory backed by FSEvents.
 @(private)
-inotify_watch_backend :: proc(app: ^App) -> Watch_Backend {
+native_watch_backend :: proc(app: ^App) -> Watch_Backend {
 	return Watch_Backend {
 		available = proc(user_data: rawptr) -> bool {
 			return true

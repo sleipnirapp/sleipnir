@@ -55,7 +55,8 @@ set_window_menu :: proc(inst: Instance, nodes: []Menu_Node, cb: Menu_Activate_Ca
 	build_menu_into(root, nodes)
 
 	app := NS.Application_sharedApplication()
-	NS.Application_setMainMenu(app, root)
+	NS.Application_setMainMenu(app, root) // retains root (and releases the previous main menu)
+	intrinsics.objc_send(nil, root, "release") // drop our +1 from alloc; NSApp now owns it
 	return true
 }
 
@@ -67,6 +68,7 @@ build_menu_into :: proc(menu: ^NS.Menu, nodes: []Menu_Node) {
 	for node in nodes {
 		switch node.kind {
 		case .Separator:
+			// separatorItem is an autoreleased class-method item — addItem retains it; we own no +1.
 			NS.Menu_addItem(menu, NS.MenuItem_separatorItem())
 		case .Submenu:
 			item := make_menu_item(node, false)
@@ -76,9 +78,13 @@ build_menu_into :: proc(menu: ^NS.Menu, nodes: []Menu_Node) {
 			intrinsics.objc_send(nil, sub, "setAutoenablesItems:", NS.BOOL(false))
 			build_menu_into(sub, node.children)
 			NS.MenuItem_setSubmenu(item, sub)
+			intrinsics.objc_send(nil, sub, "release") // the item now owns the submenu
 			NS.Menu_addItem(menu, item)
+			intrinsics.objc_send(nil, item, "release") // the menu now owns the item
 		case .Action, .Checkbox:
-			NS.Menu_addItem(menu, make_menu_item(node, true))
+			item := make_menu_item(node, true)
+			NS.Menu_addItem(menu, item)
+			intrinsics.objc_send(nil, item, "release") // the menu now owns the item
 		}
 	}
 }

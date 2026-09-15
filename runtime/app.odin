@@ -291,7 +291,7 @@ create :: proc(config: App_Config) -> (app: ^App, err: Error) {
 	// backends it is dormant until the first watcher opens the inotify session lazily; in the headless
 	// generate build the session stays nil and no worker thread is spawned. Headless unit tests inject
 	// their own fake backend, so this real backend never runs there.
-	app.watch_backend = inotify_watch_backend(app)
+	app.watch_backend = native_watch_backend(app)
 	// The caller-owned state pointer is carried verbatim (F3): never copied or freed.
 	app.user_state = config.state
 	// Copy the compiled-in capability grants (X1). The `generated` package holds them

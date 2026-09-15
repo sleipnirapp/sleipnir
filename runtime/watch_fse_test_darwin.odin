@@ -1,12 +1,12 @@
-#+build darwin
 package sleipnir
 
 import "core:testing"
 
 // Darwin-only unit tests for the pure FSEvents helpers (watch_darwin.odin): the scope filter that turns a
 // recursive-subtree FSEvents stream into a per-watcher (file / non-recursive dir / recursive dir) view, and
-// the flag→kind mapping. The stream/thread/run-loop delivery itself is integration-tested (a real
-// create/modify/delete against a live stream), like the Linux inotify reader.
+// the flag→kind mapping. The live stream/thread/run-loop delivery has no committed automated test — it
+// needs a running CFRunLoop — exactly as the Linux inotify reader's on-screen delivery is HITL, not a unit
+// test; the delivery path was validated by a standalone FSEvents smoke check during development.
 
 @(test)
 fse_should_emit_scopes_paths :: proc(t: ^testing.T) {

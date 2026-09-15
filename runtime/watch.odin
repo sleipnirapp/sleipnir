@@ -39,7 +39,8 @@ MAX_WATCHERS :: 256
 // The platform backend the registry watches through. A struct of proc pointers rather than a hard call
 // into the inotify code, so the registry logic is exercised in full headless: a fake backend records
 // start/stop (proving the id lifecycle, the limit, get/list/stop, shutdown), while production wires the
-// real inotify backend (inotify_watch_backend). A zero value — `available` nil — means "no backend":
+// real per-platform backend (native_watch_backend — inotify on Linux, FSEvents on macOS). A zero value —
+// `available` nil — means "no backend":
 // every watch fails honestly with WATCHER_CREATION_FAILED.
 Watch_Backend :: struct {
 	// Whether filesystem watching can be established right now. nil ⇒ no backend at all.
