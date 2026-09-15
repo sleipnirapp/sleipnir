@@ -458,8 +458,8 @@ private:
     // Sleipnir (0.5.0 macOS port, ticket 05): register the sleipnir:// custom-scheme handler on the
     // configuration BEFORE the WKWebView is created — WKWebView copies the configuration at init, so a
     // handler cannot be added to a live view. The handler object is provided by the Odin runtime through a
-    // weak C symbol (declared at file scope below), so a build without it (or a plain webview consumer)
-    // links to nullptr and simply skips the scheme. See platform/webview/asset_scheme_darwin.odin.
+    // weak C symbol (declared at file scope above this namespace), so a build without it (or a plain webview
+    // consumer) links to nullptr and simply skips the scheme. See platform/webview/asset_scheme_darwin.odin.
     if (sleipnir_asset_scheme_handler) {
       if (void *sleipnir_handler = sleipnir_asset_scheme_handler()) {
         objc::msg_send<void>(config, objc::selector("setURLSchemeHandler:forURLScheme:"),

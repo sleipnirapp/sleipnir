@@ -205,6 +205,13 @@ App :: struct {
 	// guard (accept_deep_link), so deep links add NO shutdown step (like drag-drop, ticket 11). See
 	// deeplinks.odin.
 	initial_deep_link:     Maybe(Deep_Link),
+	// Whether a frontend has completed the reserved handshake (sleipnir:runtime:info) yet (0.5.0 ticket 15).
+	// The macOS deep-link OS adapter (Apple Events) delivers BOTH launch and live links through one path with
+	// no cold/warm marker; this flag is that marker — a URL delivered before any frontend has connected is the
+	// launch link (captured for getInitial), one delivered after is a live link (emitted). Set once by
+	// dispatch when the handshake command runs; UI-thread-only (dispatch and the OS adapter both run there),
+	// so it needs no lock. Unused on Linux, where argv already separates launch from live.
+	frontend_connected:    bool,
 	// Temporary user-selected filesystem authorizations (ticket S5). A synchronized,
 	// never-persisted store of grants minted by sleipnir:fs:authorize-path and
 	// consulted by the filesystem capability's containment check. Kept separate from

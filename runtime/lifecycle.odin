@@ -239,6 +239,10 @@ request_exit :: proc(app: ^App, reason: Application_Exit_Reason) -> Error {
 //       Secondary windows' native handles are destroyed (their in-window menubars are children and
 //       die with them); the main window's shared handle is left for destroy() to free once. After
 //       this the registry is empty, so no window can emit or be targeted.
+//   3b. free the drag-drop registry                  — webview.dragdrop_teardown. On macOS the drag-dest
+//       records are process-lifetime (there is no per-view "destroyed" signal), so they are freed here,
+//       after the windows are gone so no drop can fire against a freed dest; a no-op on Linux, where each
+//       drag-dest frees itself on its widget's destroy signal.
 //   4.  destroy the tray                             — shutdown_tray. The tray is NOT a child of
 //       any window, so its native indicator must be destroyed explicitly here; the handle is
 //       dropped first so no tray-menu activation can fire after this point.
@@ -269,6 +273,7 @@ shutdown_sequence :: proc(app: ^App) {
 	shutdown_tasks(app) // 2
 	shutdown_watchers(app) // 2b
 	shutdown_windows(app) // 3
+	webview.dragdrop_teardown() // 3b — free the macOS drag-dest registry (no-op on Linux; widgets self-free)
 	shutdown_tray(app) // 4
 	shutdown_shortcuts(app) // 4b
 	shutdown_notifications(app) // 4c

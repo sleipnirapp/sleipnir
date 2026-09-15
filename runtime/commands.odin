@@ -173,6 +173,14 @@ command :: proc(
 // ok=false. It is stamped onto Command_Context so window-scoped commands (prompt §23) can
 // read it; it never reaches the capability path's native view (§23: no raw handle).
 dispatch :: proc(app: ^App, request: Request, window_id: string = "") -> Response {
+	// Mark the frontend as connected on its reserved handshake (0.5.0 ticket 15). This is the cold/warm
+	// marker the macOS deep-link OS adapter reads: a URL delivered before this is a launch link, one after is
+	// a live link. Set here (not in the handshake handler) because dispatch has the ^App the handler lacks;
+	// UI-thread-only, so no lock. Harmless on Linux (the adapter is a no-op there).
+	if request.command == RUNTIME_INFO_COMMAND {
+		app.frontend_connected = true
+	}
+
 	// Reserved task-control commands are routed first: unlike an app command handler
 	// they need the ^App (task registry + worker threads), so they are handled here
 	// rather than through the type-erased command registry. They are not

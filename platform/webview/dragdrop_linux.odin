@@ -136,6 +136,12 @@ dragdrop_install :: proc(
 	return true
 }
 
+// Free the drag-drop backend's resources at shutdown. A no-op on Linux (the seam parity counterpart of the
+// Darwin dragdrop_teardown): each per-window Drag_Dest frees itself on its widget's "destroy" signal
+// (on_dest_destroy), so there is no process-lifetime state to reclaim here.
+dragdrop_teardown :: proc() {
+}
+
 // Connect a GTK signal handler on `widget`, sharing `data` across the closure boundary. The package's
 // g_signal_connect_data is typed for the delete-event handler; the drag handlers have different C
 // signatures but are all plain C function pointers, so they are transmuted to the shared callback type at

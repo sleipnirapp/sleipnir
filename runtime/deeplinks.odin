@@ -152,18 +152,18 @@ deeplink_capture_initial :: proc(app: ^App, args: []string) {
 
 // deeplink_accept_os is the macOS OS adapter's entry point (0.5.0 ticket 15): the platform Apple Event
 // (`GURL`) handler forwards every delivered URL here. Unlike Linux's argv reader, macOS delivers BOTH the
-// launch link and later links through the same event with no cold/warm marker, so this routes each URL two
-// ways: it captures it as the launch link (accept_deep_link initial=true, set-once — so getInitial returns
-// the URL the app was launched with, even for a cold link that arrived before the frontend was listening) AND
-// broadcasts it as a live open (initial=false — so a running frontend's onOpen receives it). A cold link's
-// broadcast reaches no ready window (harmless; getInitial covers it); a warm link's capture is a set-once
-// no-op once a launch link exists. Errors (an unconfigured/denied scheme) are intentionally swallowed — an
-// OS-delivered link the app is not configured for is not an application error, exactly as an unconfigured
-// argv link is silently skipped. getInitial is meant to be read once at startup (docs/deep-links.md). Runs on
-// the UI thread (Apple Events dispatch on the main run loop).
+// launch link and later links through the same event with no cold/warm marker — so this uses
+// app.frontend_connected as that marker: a URL delivered BEFORE any frontend has completed its handshake is
+// the launch link (captured for getInitial, initial=true), one delivered AFTER is a live link (broadcast as
+// the opened event, initial=false). This is exactly the distinction Linux gets for free (argv is only the
+// launch command line): a cold-launch `GURL` arrives while the frontend is still loading, so getInitial
+// returns it; a warm click arrives once the frontend is listening, so onOpen fires — and an app launched
+// WITHOUT a link never mis-captures a later warm link as its launch link. Errors (an unconfigured/denied
+// scheme) are intentionally swallowed — an OS-delivered link the app is not configured for is not an
+// application error, exactly as an unconfigured argv link is silently skipped. Runs on the UI thread (Apple
+// Events dispatch on the main run loop, where dispatch also sets the flag).
 deeplink_accept_os :: proc(app: ^App, raw_url: string) {
-	accept_deep_link(app, raw_url, true)
-	accept_deep_link(app, raw_url, false)
+	accept_deep_link(app, raw_url, !app.frontend_connected)
 }
 
 // deeplink_os_trampoline is the C-ABI seam the platform Apple Event handler calls (webview.Deep_Link_Callback

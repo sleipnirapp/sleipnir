@@ -139,12 +139,31 @@ dragdrop_install :: proc(
 	return true
 }
 
+// Free every window's drag-dest and clear the registry — the deterministic release path for the macOS
+// drag-drop backend (AGENTS.md: every native resource has a deterministic release, no reliance on process
+// exit). Called from the runtime shutdown sequence after the windows are destroyed, so no drop can fire
+// against a freed dest. The re-pointed WKWebView class (drop_subclass) is a process-lifetime registration,
+// like the shared close delegate, and is not disposed. UI-thread-only. Idempotent (a no-op once cleared).
+dragdrop_teardown :: proc() {
+	for _, dest in drag_dests {
+		delete(dest.window_id)
+		free(dest)
+	}
+	delete(drag_dests)
+	drag_dests = nil
+}
+
 // Register the drag-handling subclass once, deriving it from the WebView instance's own class so every
 // inherited behaviour (rendering, the page bridge) is preserved and only the dragging-destination methods
 // are overridden. Returns false if the class pair could not be created.
 @(private)
 ensure_drop_subclass :: proc(view: NS.id) -> bool {
 	if drop_subclass != nil {
+		return true
+	}
+	// Reuse the class if it was already registered (mirrors the other ensure-class seams).
+	if existing := NS.objc_lookUpClass("SleipnirDropWebView"); existing != nil {
+		drop_subclass = existing
 		return true
 	}
 	super := NS.object_getClass(view)
@@ -241,8 +260,9 @@ on_perform_drag :: proc "c" (self: NS.id, cmd: NS.SEL, sender: NS.id) -> NS.BOOL
 	loc := intrinsics.objc_send(NS.Point, di, "draggingLocation")
 	vp := intrinsics.objc_send(NS.Point, (^Drop_View)(self), "convertPoint:fromView:", loc, NS.id(nil))
 
+	// The dropped items. Each path is cloned into the temp allocator (freed by the deferred free_all), so it
+	// outlives this loop and stays valid for the dest.dropped call, then is reclaimed on return.
 	buf: [MAX_DROP_FILES]Drag_Dropped_File
-	owned: [MAX_DROP_FILES]cstring
 	n := 0
 	for i := 0; i < n_urls && n < MAX_DROP_FILES; i += 1 {
 		url := NS.Array_objectAs(urls, NS.UInteger(i), ^NS.URL)
@@ -253,9 +273,10 @@ on_perform_drag :: proc "c" (self: NS.id, cmd: NS.SEL, sender: NS.id) -> NS.BOOL
 		if path == "" {
 			continue
 		}
-		cpath := strings.clone_to_cstring(path, context.temp_allocator)
-		owned[n] = cpath
-		buf[n] = Drag_Dropped_File{path = cpath, is_dir = os.is_dir(path) ? 1 : 0}
+		buf[n] = Drag_Dropped_File {
+			path   = strings.clone_to_cstring(path, context.temp_allocator),
+			is_dir = os.is_dir(path) ? 1 : 0,
+		}
 		n += 1
 	}
 	if n > 0 && dest.dropped != nil {

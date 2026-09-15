@@ -298,7 +298,8 @@ on_window_should_close :: proc(sender: ^NS.Window) -> NS.BOOL {
 // wake cost is negligible for a resident app. UI-thread-only for run/init (they ARE the UI thread).
 
 // Set from any thread by terminate_windowless, read on the loop thread — the windowless loop's stop
-// condition, mirroring the GTK backend's windowless_stop.
+// condition, mirroring the GTK backend's windowless_stop. Accessed only through atomic load/store because
+// the write comes off the loop thread (a worker or tray Quit) while the loop reads it.
 @(private)
 windowless_stop: bool
 
@@ -325,8 +326,8 @@ init_windowless :: proc() -> bool {
 run_windowless :: proc() {
 	app := NS.Application_sharedApplication()
 	NS.Application_finishLaunching(app)
-	windowless_stop = false
-	for !windowless_stop {
+	intrinsics.atomic_store(&windowless_stop, false)
+	for !intrinsics.atomic_load(&windowless_stop) {
 		pool := NS.AutoreleasePool_init(NS.AutoreleasePool_alloc())
 		until := NS.Date_dateWithTimeIntervalSinceNow(WINDOWLESS_POLL_INTERVAL)
 		ev := NS.Application_nextEventMatchingMask(app, NS.EventMaskAny, until, NS.DefaultRunLoopMode, true)
@@ -338,8 +339,8 @@ run_windowless :: proc() {
 }
 
 // Request the windowless loop to exit (0.4.0 ticket 17), the run_windowless counterpart. Safe from any
-// thread: it only sets the flag, which the loop re-checks each bounded pump. No cross-thread run-loop wake
-// is needed (the poll interval bounds the latency).
+// thread: it atomically sets the flag the loop re-checks each bounded pump (the store/load pair is why it is
+// safe off-thread). No cross-thread run-loop wake is needed — the poll interval bounds the latency.
 terminate_windowless :: proc() {
-	windowless_stop = true
+	intrinsics.atomic_store(&windowless_stop, true)
 }
