@@ -49,15 +49,18 @@ Application_Directories :: struct {
 // capability's separate, scope-gated concern).
 PERM_PATHS_READ :: "paths.read"
 
-LINUX_TESTED :: runtime.Platform_Support {
+// Tested on Linux (XDG base directories) and macOS (~/Library — Application Support for data/config,
+// Caches for cache), both identifier-scoped (0.5.0 macOS port, ticket 06).
+DESKTOP_TESTED :: runtime.Platform_Support {
 	linux = .Tested,
+	macos = .Tested,
 }
 
 // register installs the single application-directories capability on the app. Call it once, before
 // run(). Deny-by-default: with no capabilities.paths.read grant declared in sleipnir.json every
 // call fails the gate with CAPABILITY_DENIED.
 register :: proc(app: ^runtime.App) {
-	runtime.capability(app, "sleipnir:paths:get-application-directories", PERM_PATHS_READ, LINUX_TESTED, get_application_directories_capability)
+	runtime.capability(app, "sleipnir:paths:get-application-directories", PERM_PATHS_READ, DESKTOP_TESTED, get_application_directories_capability)
 }
 
 // --- Public operation ---------------------------------------------------------

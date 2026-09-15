@@ -237,11 +237,42 @@ resolve_app_root :: proc(app: ^runtime.App, which: App_Root) -> (string, runtime
 	if app.config.identifier == "" {
 		return "", runtime.runtime_error(.CAPABILITY_UNAVAILABLE, "no application identifier is configured for $APP_* paths")
 	}
-	base, ok := xdg_base(which)
+	base, ok := app_base_dir(which)
 	if !ok {
 		return "", runtime.runtime_error(.CAPABILITY_UNAVAILABLE, "the home directory is not available")
 	}
 	return pjoin({base, app.config.identifier}), {}
+}
+
+// app_base_dir returns the platform base directory for an application root, joined with the app
+// identifier by resolve_app_root. macOS uses the ~/Library conventions; every other host uses the XDG
+// base directories. The split is compile-time so each platform keeps exactly its own resolution.
+@(private)
+app_base_dir :: proc(which: App_Root) -> (string, bool) {
+	when ODIN_OS == .Darwin {
+		return macos_base(which)
+	} else {
+		return xdg_base(which)
+	}
+}
+
+// macos_base returns the absolute macOS base directory for a root (Apple File System Programming Guide):
+// data and config both live under ~/Library/Application Support, cache under ~/Library/Caches — the app
+// identifier is appended by resolve_app_root. Unlike Linux, macOS does not use the XDG_*_HOME variables.
+// ok=false when $HOME is unset or not absolute (no silent fallback, prompt §8).
+@(private)
+macos_base :: proc(which: App_Root) -> (string, bool) {
+	home := os.get_env("HOME", context.temp_allocator)
+	if home == "" || !filepath.is_abs(home) {
+		return "", false
+	}
+	switch which {
+	case .Data, .Config:
+		return pjoin({home, "Library/Application Support"}), true
+	case .Cache:
+		return pjoin({home, "Library/Caches"}), true
+	}
+	return "", false
 }
 
 // xdg_base returns the absolute XDG base directory for a root, honouring the

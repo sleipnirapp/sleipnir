@@ -78,7 +78,8 @@ pkg-config); binaries link `-framework WebKit -framework Cocoa` and libc++ (the 
 | Window placement (`setPosition`/`getPosition`/`setAlwaysOnTop`) | tested | supported on macOS (unlike Wayland) — Cocoa screen coordinates (ticket 03) |
 | Native close interception + application lifecycle | tested | `NSWindowDelegate windowShouldClose:` veto; clean shutdown (ticket 03) |
 | `sleipnir://` embedded asset scheme | planned | `ASSET_SCHEME_FAILED`; dev mode works without it (ticket 05) |
-| Application directories / `shell.openExternal` | planned | ticket 06 |
+| Application directories (`paths.*`) + `$APP_*` roots | tested | `~/Library/Application Support/<id>` (data, config), `~/Library/Caches/<id>` (cache) (ticket 06) |
+| Safe external URLs (`shell.openExternal`) | tested | opens via `/usr/bin/open` with the URL as a separate argv element (ticket 06) |
 | Clipboard, dialogs, drag-drop, native menus, system tray, notifications, global shortcuts, filesystem watchers, deep links | planned | honest `*_UNAVAILABLE` until each Darwin backend lands (tickets 05–15) |
 
 Requirements (prompt §27): Linux native-capability implementations must run; Linux dialogs, clipboard,

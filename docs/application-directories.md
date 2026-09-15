@@ -67,7 +67,9 @@ See [error-model.md](error-model.md) for the shared error envelope and the `code
 
 ## Availability
 
-The capability is `available` on the tested Linux target, where `data`/`config`/`cache` derive
-from the XDG base directories and `resources` from the executable's directory. macOS and Windows
-seams are planned, not implemented; see [platform-support.md](platform-support.md) for the honest
-per-capability platform matrix.
+The capability is `available` on the tested Linux and macOS targets. On Linux `data`/`config`/`cache`
+derive from the XDG base directories; on macOS (0.5.0 port) `data` and `config` derive from
+`~/Library/Application Support` and `cache` from `~/Library/Caches` (the Apple convention — XDG variables
+are not consulted), each identifier-scoped. `resources` is the executable's directory on both. Windows is
+planned, not implemented; see [platform-support.md](platform-support.md) for the honest per-capability
+platform matrix.

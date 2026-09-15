@@ -316,26 +316,39 @@ missing_path_reports_not_found :: proc(t: ^testing.T) {
 }
 
 @(test)
-app_data_variable_resolves_under_xdg :: proc(t: ^testing.T) {
-	root := make_temp_dir(t)
-	defer os.remove_all(root)
-	defer delete(root)
-	os.set_env("XDG_DATA_HOME", root)
-	defer os.unset_env("XDG_DATA_HOME")
+app_data_variable_resolves_under_app_base :: proc(t: ^testing.T) {
+	when ODIN_OS == .Darwin {
+		// macOS ignores XDG and resolves $APP_DATA under ~/Library/Application Support/<id> (0.5.0 port,
+		// ticket 06). Assert the RESOLUTION against the real $HOME — no env mutation (so no parallel-test
+		// race) and no IO into the user's real home. The read/write round-trip is exercised on the Linux
+		// path below and by the identifier-scoped resolution shared with paths.getApplicationDirectories.
+		home := os.get_env("HOME", context.temp_allocator)
+		app := test_app(read_scopes = {"$APP_DATA/**"}, write_scopes = {"$APP_DATA/**"}, identifier = "com.example.test")
+		defer free_test_app(app)
+		got, err := resolve_app_root(app, .Data)
+		testing.expect_value(t, err.code, "")
+		testing.expect_value(t, got, tjoin({home, "Library", "Application Support", "com.example.test"}))
+	} else {
+		root := make_temp_dir(t)
+		defer os.remove_all(root)
+		defer delete(root)
+		os.set_env("XDG_DATA_HOME", root)
+		defer os.unset_env("XDG_DATA_HOME")
 
-	app := test_app(read_scopes = {"$APP_DATA/**"}, write_scopes = {"$APP_DATA/**"}, identifier = "com.example.test")
-	defer free_test_app(app)
+		app := test_app(read_scopes = {"$APP_DATA/**"}, write_scopes = {"$APP_DATA/**"}, identifier = "com.example.test")
+		defer free_test_app(app)
 
-	testing.expect_value(t, create_directory(app, "$APP_DATA").code, "")
+		testing.expect_value(t, create_directory(app, "$APP_DATA").code, "")
 
-	werr := write_text(app, "$APP_DATA/settings.json", "{}")
-	testing.expect_value(t, werr.code, "")
-	content, rerr := read_text(app, "$APP_DATA/settings.json")
-	testing.expect_value(t, rerr.code, "")
-	testing.expect_value(t, content, "{}")
+		werr := write_text(app, "$APP_DATA/settings.json", "{}")
+		testing.expect_value(t, werr.code, "")
+		content, rerr := read_text(app, "$APP_DATA/settings.json")
+		testing.expect_value(t, rerr.code, "")
+		testing.expect_value(t, content, "{}")
 
-	expected := tjoin({root, "com.example.test", "settings.json"})
-	testing.expect(t, os.exists(expected))
+		expected := tjoin({root, "com.example.test", "settings.json"})
+		testing.expect(t, os.exists(expected))
+	}
 }
 
 @(test)

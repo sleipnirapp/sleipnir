@@ -43,15 +43,18 @@ Empty :: struct {}
 // effective scheme allowlist is an orthogonal policy the handler enforces after the gate.
 PERM_OPEN_EXTERNAL :: "shell.openExternal"
 
-LINUX_TESTED :: runtime.Platform_Support {
+// Tested on Linux (xdg-open) and macOS (/usr/bin/open) — both open a validated URL through the OS opener
+// as a separate argv element, with no shell (0.5.0 macOS port, ticket 06).
+DESKTOP_TESTED :: runtime.Platform_Support {
 	linux = .Tested,
+	macos = .Tested,
 }
 
 // register installs the single external-URL capability on the app. Call it once, before run().
 // Deny-by-default: with no capabilities.shell.openExternal grant declared in sleipnir.json every
 // call fails the gate with CAPABILITY_DENIED.
 register :: proc(app: ^runtime.App) {
-	runtime.capability(app, "sleipnir:shell:open-external", PERM_OPEN_EXTERNAL, LINUX_TESTED, open_external_capability)
+	runtime.capability(app, "sleipnir:shell:open-external", PERM_OPEN_EXTERNAL, DESKTOP_TESTED, open_external_capability)
 }
 
 // --- Public operation ---------------------------------------------------------
@@ -120,14 +123,18 @@ validate_open_external :: proc(url: string, allowed: []string) -> runtime.Comman
 
 // --- Platform opener ----------------------------------------------------------
 
-// default_open_url launches the URL with the Linux desktop's default handler by exec'ing the
-// standard `xdg-open` opener with the URL as a SEPARATE argv element — no shell, so no
-// metacharacter in the (already-validated) URL can be interpreted. `xdg-open` returns as soon as
-// the handler is launched, so the wait does not block on the browser. Returns false on any launch
-// failure (opener missing, non-zero exit), which the handler maps to OPEN_EXTERNAL_FAILED.
+// default_open_url launches the URL with the OS's default handler by exec'ing the platform opener —
+// `xdg-open` on Linux, `/usr/bin/open` on macOS — with the URL as a SEPARATE argv element — no shell, so
+// no metacharacter in the (already-validated) URL can be interpreted. Both openers return as soon as the
+// handler is launched, so the wait does not block on the browser. Returns false on any launch failure
+// (opener missing, non-zero exit), which the handler maps to OPEN_EXTERNAL_FAILED.
 default_open_url :: proc(url: string) -> bool {
+	opener := "xdg-open"
+	when ODIN_OS == .Darwin {
+		opener = "/usr/bin/open"
+	}
 	process, start_err := os.process_start(
-		os.Process_Desc{command = {"xdg-open", url}, stdout = os.stdout, stderr = os.stderr, stdin = os.stdin},
+		os.Process_Desc{command = {opener, url}, stdout = os.stdout, stderr = os.stderr, stdin = os.stdin},
 	)
 	if start_err != nil {
 		return false

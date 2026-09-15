@@ -61,9 +61,10 @@ Validation runs **before** the OS opener is ever reached, so a raw RPC cannot by
 
 See [error-model.md](error-model.md) for the shared error envelope and the `code` discriminant.
 
-## Linux backend & availability
+## Platform backend & availability
 
-The Linux backend is `xdg-open`, invoked with the URL as a separate `argv` element (no shell,
-no `sh -c`). No extra dependency is linked. The capability is `available` on the tested Linux
-target whenever an opener is present; see [platform-support.md](platform-support.md) for the
-honest per-capability platform matrix. macOS and Windows seams are planned, not implemented.
+The opener is the platform default: `xdg-open` on Linux, `/usr/bin/open` on macOS (0.5.0 port), each
+invoked with the URL as a separate `argv` element (no shell, no `sh -c`). No extra dependency is linked.
+The capability is `available` on the tested Linux and macOS targets whenever the opener is present; see
+[platform-support.md](platform-support.md) for the honest per-capability platform matrix. Windows is
+planned, not implemented.

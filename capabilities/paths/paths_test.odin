@@ -57,29 +57,45 @@ free_test_app :: proc(app: ^runtime.App) {
 // --- the four logical roots ---------------------------------------------------
 
 @(test)
-returns_identifier_scoped_xdg_roots :: proc(t: ^testing.T) {
-	// data/config/cache are the identifier-scoped $APP_* roots under the XDG base directories — the
-	// SAME mapping the filesystem capability derives (reused, not re-implemented). Setting absolute
-	// XDG_*_HOME overrides makes them exact and independent of $HOME. This is the ONLY test that
-	// mutates the (process-global) XDG env; the others rely on the $HOME fallback so the parallel
-	// runner never races two writers on these variables.
-	os.set_env("XDG_DATA_HOME", "/tmp/slp-paths/data")
-	os.set_env("XDG_CONFIG_HOME", "/tmp/slp-paths/config")
-	os.set_env("XDG_CACHE_HOME", "/tmp/slp-paths/cache")
-	defer {
-		os.unset_env("XDG_DATA_HOME")
-		os.unset_env("XDG_CONFIG_HOME")
-		os.unset_env("XDG_CACHE_HOME")
-	}
+returns_identifier_scoped_app_roots :: proc(t: ^testing.T) {
+	// data/config/cache are the identifier-scoped $APP_* roots under the platform base directories — the
+	// SAME mapping the filesystem capability derives (reused, not re-implemented). The mapping is
+	// platform-specific, so this test asserts each platform's real contract.
 	app := test_app(identifier = "com.example.paths")
 	defer free_test_app(app)
 
-	dirs, err := application_directories(app, fake_resources_root)
-	testing.expect_value(t, err.code, "")
-	testing.expect_value(t, dirs.data, join("/tmp/slp-paths/data", "com.example.paths"))
-	testing.expect_value(t, dirs.config, join("/tmp/slp-paths/config", "com.example.paths"))
-	testing.expect_value(t, dirs.cache, join("/tmp/slp-paths/cache", "com.example.paths"))
-	testing.expect_value(t, dirs.resources, "/opt/app/resources")
+	when ODIN_OS == .Darwin {
+		// macOS ignores XDG and uses ~/Library — Application Support for data + config, Caches for cache
+		// (0.5.0 port, ticket 06). Derived from the real $HOME so the test needs no env mutation (and so
+		// never races the $HOME-reading tests in the parallel runner).
+		home := os.get_env("HOME", context.temp_allocator)
+		support := join(home, "Library/Application Support")
+		caches := join(home, "Library/Caches")
+		dirs, err := application_directories(app, fake_resources_root)
+		testing.expect_value(t, err.code, "")
+		testing.expect_value(t, dirs.data, join(support, "com.example.paths"))
+		testing.expect_value(t, dirs.config, join(support, "com.example.paths"))
+		testing.expect_value(t, dirs.cache, join(caches, "com.example.paths"))
+		testing.expect_value(t, dirs.resources, "/opt/app/resources")
+	} else {
+		// Linux: the identifier-scoped XDG base directories. Setting absolute XDG_*_HOME overrides makes
+		// them exact and independent of $HOME. This is the ONLY test that mutates the (process-global) XDG
+		// env; the others rely on the $HOME fallback so the parallel runner never races two writers.
+		os.set_env("XDG_DATA_HOME", "/tmp/slp-paths/data")
+		os.set_env("XDG_CONFIG_HOME", "/tmp/slp-paths/config")
+		os.set_env("XDG_CACHE_HOME", "/tmp/slp-paths/cache")
+		defer {
+			os.unset_env("XDG_DATA_HOME")
+			os.unset_env("XDG_CONFIG_HOME")
+			os.unset_env("XDG_CACHE_HOME")
+		}
+		dirs, err := application_directories(app, fake_resources_root)
+		testing.expect_value(t, err.code, "")
+		testing.expect_value(t, dirs.data, join("/tmp/slp-paths/data", "com.example.paths"))
+		testing.expect_value(t, dirs.config, join("/tmp/slp-paths/config", "com.example.paths"))
+		testing.expect_value(t, dirs.cache, join("/tmp/slp-paths/cache", "com.example.paths"))
+		testing.expect_value(t, dirs.resources, "/opt/app/resources")
+	}
 }
 
 @(test)
