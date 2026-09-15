@@ -12,8 +12,9 @@ ifeq ($(UNAME_S),Darwin)
 # (the analog of Linux's -lstdc++, since libwebview.a is C++). No pkg-config: system
 # frameworks are named directly. The tray backend is part of the runtime but needs no
 # separate library on macOS (NSStatusItem is in AppKit, under the Cocoa umbrella).
-# Carbon supplies RegisterEventHotKey for the global-shortcuts backend (ticket 13).
-MAC_FRAMEWORKS := -framework WebKit -framework Cocoa -framework Carbon -lc++
+# Carbon supplies RegisterEventHotKey for the global-shortcuts backend (ticket 13);
+# UserNotifications supplies UNUserNotificationCenter for the notifications backend (ticket 14).
+MAC_FRAMEWORKS := -framework WebKit -framework Cocoa -framework Carbon -framework UserNotifications -lc++
 ODIN_LDFLAGS := -extra-linker-flags:"$(MAC_FRAMEWORKS)"
 # The dialogs/clipboard capabilities use AppKit (NSAlert/NSOpenPanel/NSPasteboard),
 # which the Cocoa framework already provides — so they need no library beyond the base

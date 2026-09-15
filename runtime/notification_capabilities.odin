@@ -58,7 +58,9 @@ notifications_is_available_command :: proc(ctx: ^Capability_Context, req: struct
 // HITL-confirmed by the Native Capability Showcase (ticket 20), like the tray render.
 @(private)
 register_notification_capabilities :: proc(app: ^App) {
-	linux_tested := Platform_Support{linux = .Tested}
-	capability(app, NOTIFICATIONS_SHOW_COMMAND, PERM_NOTIFICATIONS_SHOW, linux_tested, notifications_show_command, notification_probe)
-	capability(app, NOTIFICATIONS_IS_AVAILABLE_COMMAND, PERM_NOTIFICATIONS_SHOW, linux_tested, notifications_is_available_command, notification_probe)
+	// macOS backend (ticket 14): UNUserNotificationCenter (needs the .app bundle + bundle id from ticket 04
+	// and notification authorization; availability is gated honestly on both).
+	desktop_tested := Platform_Support{linux = .Tested, macos = .Tested}
+	capability(app, NOTIFICATIONS_SHOW_COMMAND, PERM_NOTIFICATIONS_SHOW, desktop_tested, notifications_show_command, notification_probe)
+	capability(app, NOTIFICATIONS_IS_AVAILABLE_COMMAND, PERM_NOTIFICATIONS_SHOW, desktop_tested, notifications_is_available_command, notification_probe)
 }

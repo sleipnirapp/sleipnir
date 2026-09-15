@@ -287,8 +287,9 @@ link_flags_for :: proc(libraries: []string, allocator := context.allocator) -> (
 		return strings.concatenate({libs, " -lstdc++"}, allocator), true
 	} else when ODIN_OS == .Darwin {
 		b := strings.builder_make(context.temp_allocator)
-		// Carbon: RegisterEventHotKey (global-shortcuts backend, ticket 13).
-		strings.write_string(&b, "-framework WebKit -framework Cocoa -framework Carbon -lc++")
+		// Carbon: RegisterEventHotKey (global-shortcuts backend, ticket 13). UserNotifications:
+		// UNUserNotificationCenter (notifications backend, ticket 14).
+		strings.write_string(&b, "-framework WebKit -framework Cocoa -framework Carbon -framework UserNotifications -lc++")
 		for lib in libraries {
 			// Each linkLibraries entry is a plain library name (as on Linux, where it is
 			// a pkg-config module); on macOS it becomes -l<name>, which resolves the

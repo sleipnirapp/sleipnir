@@ -92,11 +92,31 @@ desktop the capability is honestly `unavailable` rather than returning a fake no
 
 See [error-model.md](error-model.md) for the shared error envelope and the `code` discriminant.
 
-## Linux backend & availability
+## Platform backends & availability
 
-The Linux backend is the freedesktop `org.freedesktop.Notifications` D-Bus interface, driven
+The **Linux** backend is the freedesktop `org.freedesktop.Notifications` D-Bus interface, driven
 over GDBus (not libnotify), so no new dependency is linked. The bus subscription and session are
 released during the deterministic shutdown sequence; already-shown notifications belong to the
 user and are not reclaimed. The capability is `available` on the tested Linux target whenever a
-daemon is present; see [platform-support.md](platform-support.md) for the honest per-capability
-platform matrix. macOS and Windows seams are planned, not implemented.
+daemon is present.
+
+The **macOS** backend (0.5.0 ticket 14) is `UNUserNotificationCenter` (UserNotifications.framework).
+Availability is gated honestly on two conditions, either of which yields `NOTIFICATIONS_UNAVAILABLE`
+rather than a silently-dropped notification:
+
+1. **Bundle** — `UNUserNotificationCenter.currentNotificationCenter` raises in a process with no bundle
+   identifier, so the session opens only from a `.app` bundle with a bundle id (what `sleipnir build`
+   produces — ticket 04). This is why notifications depend on bundling.
+2. **Authorization** — the session requests authorization at startup; `show` refuses until the user has
+   granted it, so a notification requested before the permission prompt is answered (or after a denial)
+   fails clearly.
+
+A notification's id is a string on macOS, so the backend mints a `u32` and uses its decimal form as the
+`UNNotificationRequest` identifier; a `tag` (replaces-id) reuses it, updating the notification in place.
+Action taps and dismissals both arrive through the one `UNUserNotificationCenterDelegate` response callback
+and route to the same activation/closed callbacks as Linux. The delegate is detached and released during the
+deterministic shutdown sequence; shown notifications belong to the user and are not reclaimed. The icon
+field is best-effort — macOS shows the app's bundle icon rather than a per-notification image this release.
+
+See [platform-support.md](platform-support.md) for the honest per-capability platform matrix. The Windows
+seam is planned, not implemented.
