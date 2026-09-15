@@ -84,9 +84,9 @@ than silently overwriting an existing shortcut.
 See [error-model.md](error-model.md) for the shared error envelope and the `code` discriminant,
 and [events.md](events.md) for the `sleipnir:shortcuts:activated` event and `listen(...)`.
 
-## Linux backend & availability
+## Platform backends & availability
 
-The Linux backend is the XDG `org.freedesktop.portal.GlobalShortcuts` portal over GDBus, with
+The **Linux** backend is the XDG `org.freedesktop.portal.GlobalShortcuts` portal over GDBus, with
 zero new dependencies (gio/glib are already linked). Every registered shortcut is unbound and
 the portal session is closed during the deterministic shutdown sequence.
 
@@ -94,6 +94,18 @@ Availability is honest: a shortcut is `available` **only** when the portal retur
 effective trigger. Where there is no portal backend, no matching installed `.desktop`, no
 `app_id` match, or the compositor declines, registration fails with `SHORTCUT_UNAVAILABLE` — the
 runtime never reports a fake grab.
+
+The **macOS** backend (0.5.0 ticket 13) is Carbon `RegisterEventHotKey`, chosen over a
+`CGEventTap` / global `NSEvent` monitor precisely because it is application-scoped, fires while
+the app is **unfocused**, and needs **no** accessibility / input-monitoring permission (the
+permission prompt that a CGEventTap would force). The backend parses the runtime's normalised
+accelerator into a Carbon key code + modifier mask (`Super` → Command) and registers it against
+the application event target; a hot-key-pressed Carbon event routes back to the runtime callback.
+macOS grants exactly the requested combo (no compositor rebinding), so the effective trigger a
+registration reports is the accelerator it was asked for. If the OS refuses the registration (for
+example the combo is already owned by another app) or the key is not mappable, the bind fails with
+`SHORTCUT_REGISTRATION_FAILED` — never a fake grab. Every hotkey is unregistered and the Carbon
+handler removed during the deterministic shutdown sequence.
 
 **Known limitation (GNOME/Wayland).** The runtime does not yet export a Wayland parent-window
 handle at bind time and ships no matching installed `.desktop`, so on GNOME/Wayland the

@@ -79,8 +79,10 @@ shortcuts_list_command :: proc(ctx: ^Capability_Context, req: struct {}) -> (Sho
 // backend recipe itself was runtime-proven by spike 04.
 @(private)
 register_shortcut_capabilities :: proc(app: ^App) {
-	linux_tested := Platform_Support{linux = .Tested}
-	capability(app, SHORTCUTS_REGISTER_COMMAND, "shortcuts.manage", linux_tested, shortcuts_register_command)
-	capability(app, SHORTCUTS_UNREGISTER_COMMAND, "shortcuts.manage", linux_tested, shortcuts_unregister_command)
-	capability(app, SHORTCUTS_LIST_COMMAND, "shortcuts.read", linux_tested, shortcuts_list_command)
+	// macOS backend (ticket 13) is Carbon RegisterEventHotKey — application-scoped, fires while unfocused,
+	// needs no accessibility permission.
+	desktop_tested := Platform_Support{linux = .Tested, macos = .Tested}
+	capability(app, SHORTCUTS_REGISTER_COMMAND, "shortcuts.manage", desktop_tested, shortcuts_register_command)
+	capability(app, SHORTCUTS_UNREGISTER_COMMAND, "shortcuts.manage", desktop_tested, shortcuts_unregister_command)
+	capability(app, SHORTCUTS_LIST_COMMAND, "shortcuts.read", desktop_tested, shortcuts_list_command)
 }

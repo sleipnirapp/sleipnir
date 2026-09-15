@@ -92,7 +92,8 @@ and notarization are a documented follow-up, out of scope for this release.
 | Native menus (`menu.*`) | tested | global NSMenu main menu bar (NSApp.mainMenu), not an in-window bar (ticket 11) |
 | Filesystem watchers (`fs.watch.*`) | tested | FSEvents, recursive by design; rename degrades to remove+create, best-effort (ticket 09) |
 | File drag-and-drop (`sleipnir:drag-drop:*`) | tested | `NSDraggingDestination` on the WKWebView (per-instance subclass); file-URL drops only (ticket 10) |
-| System tray, notifications, global shortcuts, deep links, `sleipnir://` assets | planned | honest `*_UNAVAILABLE` until each Darwin backend lands (tickets 05, 12–15) |
+| Global shortcuts (`shortcuts.*`) | tested | Carbon `RegisterEventHotKey` — application-scoped, fires unfocused, no accessibility permission; `SHORTCUT_REGISTRATION_FAILED` if the OS refuses the combo (ticket 13) |
+| System tray, notifications, deep links, `sleipnir://` assets | planned | honest `*_UNAVAILABLE` until each Darwin backend lands (tickets 05, 12, 14, 15) |
 
 Requirements (prompt §27): Linux native-capability implementations must run; Linux dialogs, clipboard,
 and filesystem scopes must be **runtime-tested**; dev mode and embedded production mode must work;
