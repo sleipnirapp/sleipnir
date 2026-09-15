@@ -250,6 +250,9 @@ request_exit :: proc(app: ^App, reason: Application_Exit_Reason) -> Error {
 //       non-window native resource: the daemon signals are unsubscribed and the session-bus
 //       connection dropped, so no activation/closed callback can fire after this point. Shown
 //       notifications are the user's and are not reclaimed.
+//   4d. remove the deep-link OS adapter               — webview.deeplink_uninstall. The macOS Apple Event
+//       (`GURL`) handler is app-owned and unregistered here so no URL delivery can fire after shutdown; a
+//       no-op on Linux (argv reception has no handler). Reception already refuses links from .Stopping on.
 //   5.  destroy native menus                         — shutdown_menus. The native menubars were
 //       already freed with their windows at step 3, so this frees only the Odin menu records — no
 //       native call, correct by construction.
@@ -269,6 +272,7 @@ shutdown_sequence :: proc(app: ^App) {
 	shutdown_tray(app) // 4
 	shutdown_shortcuts(app) // 4b
 	shutdown_notifications(app) // 4c
+	webview.deeplink_uninstall() // 4d — remove the macOS deep-link OS adapter (no-op on Linux)
 	shutdown_menus(app) // 5
 	fs_auth_revoke_all(app) // 6
 	drain_events(app) // 7

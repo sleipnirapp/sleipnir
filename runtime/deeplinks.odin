@@ -1,5 +1,6 @@
 package sleipnir
 
+import "base:runtime"
 import "core:strings"
 import "core:sync"
 
@@ -147,6 +148,35 @@ deeplink_capture_initial :: proc(app: ^App, args: []string) {
 			return // the first valid, configured link is the launch link; ignore any later arguments
 		}
 	}
+}
+
+// deeplink_accept_os is the macOS OS adapter's entry point (0.5.0 ticket 15): the platform Apple Event
+// (`GURL`) handler forwards every delivered URL here. Unlike Linux's argv reader, macOS delivers BOTH the
+// launch link and later links through the same event with no cold/warm marker, so this routes each URL two
+// ways: it captures it as the launch link (accept_deep_link initial=true, set-once — so getInitial returns
+// the URL the app was launched with, even for a cold link that arrived before the frontend was listening) AND
+// broadcasts it as a live open (initial=false — so a running frontend's onOpen receives it). A cold link's
+// broadcast reaches no ready window (harmless; getInitial covers it); a warm link's capture is a set-once
+// no-op once a launch link exists. Errors (an unconfigured/denied scheme) are intentionally swallowed — an
+// OS-delivered link the app is not configured for is not an application error, exactly as an unconfigured
+// argv link is silently skipped. getInitial is meant to be read once at startup (docs/deep-links.md). Runs on
+// the UI thread (Apple Events dispatch on the main run loop).
+deeplink_accept_os :: proc(app: ^App, raw_url: string) {
+	accept_deep_link(app, raw_url, true)
+	accept_deep_link(app, raw_url, false)
+}
+
+// deeplink_os_trampoline is the C-ABI seam the platform Apple Event handler calls (webview.Deep_Link_Callback
+// shape). It re-establishes an Odin context (the native caller has none) and forwards to deeplink_accept_os.
+// `user_data` is the ^App the runtime handed to webview.deeplink_install.
+deeplink_os_trampoline :: proc "c" (url: cstring, user_data: rawptr) {
+	context = runtime.default_context()
+	defer free_all(context.temp_allocator)
+	app := (^App)(user_data)
+	if app == nil {
+		return
+	}
+	deeplink_accept_os(app, string(url))
 }
 
 // --- helpers ------------------------------------------------------------------

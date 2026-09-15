@@ -94,7 +94,8 @@ and notarization are a documented follow-up, out of scope for this release.
 | File drag-and-drop (`sleipnir:drag-drop:*`) | tested | `NSDraggingDestination` on the WKWebView (per-instance subclass); file-URL drops only (ticket 10) |
 | Global shortcuts (`shortcuts.*`) | tested | Carbon `RegisterEventHotKey` — application-scoped, fires unfocused, no accessibility permission; `SHORTCUT_REGISTRATION_FAILED` if the OS refuses the combo (ticket 13) |
 | System tray (`tray.*`) + windowless resident model | tested | NSStatusItem/NSStatusBar + a windowless NSApplication/CFRunLoop loop; menu shares the NSMenu builder (ticket 12) |
-| Notifications, deep links, `sleipnir://` assets | planned | honest `*_UNAVAILABLE` until each Darwin backend lands (tickets 05, 14, 15) |
+| Deep links (`deepLinks.*`) | tested | Apple Event (`GURL`) OS adapter delivers cold + warm URLs; `CFBundleURLTypes` in the bundle declares the schemes (tickets 04/15) |
+| Notifications, `sleipnir://` assets | planned | honest `*_UNAVAILABLE` until each Darwin backend lands (tickets 05, 14) |
 
 Requirements (prompt §27): Linux native-capability implementations must run; Linux dialogs, clipboard,
 and filesystem scopes must be **runtime-tested**; dev mode and embedded production mode must work;

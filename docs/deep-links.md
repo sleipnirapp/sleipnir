@@ -17,7 +17,8 @@ runtime-tested and headless-tested:
 - **Strict URL parsing and scheme validation.** A link that is empty, has no scheme, is not of the
   `scheme://…` form, or carries a character no valid URI may hold unencoded is `INVALID_DEEP_LINK`. A link
   whose scheme is not in the app's configured `capabilities.deepLinks.schemes` is `DEEP_LINK_SCHEME_DENIED`.
-- **`getInitial()`** — the deep link the app was launched with, read from `argv` at startup, or `null`.
+- **`getInitial()`** — the deep link the app was launched with (from `argv` on Linux, or the launch-time
+  Apple Event on macOS), or `null`. Read it once at startup.
   Provable both by a headless unit and by launching the binary with a URL argument.
 - **`onOpen(handler)`** — later links, delivered as the reserved `sleipnir:deep-links:opened` event
   (`DeepLink { url, scheme }`), broadcast to every window; the handler returns an unsubscribe function.
@@ -29,13 +30,32 @@ runtime-tested and headless-tested:
 - **The invariants:** no implicit navigation, no implicit window creation, application-scoped delivery, and
   no bypass of window permissions (holding a link is not a capability escalation).
 
-## What is documented but NOT yet validated (`planned`, 0.7.0 packaging)
+## macOS backend (tested — 0.5.0 tickets 04/15)
+
+macOS delivers deep links differently from Linux: not as an `argv` element, but as an Apple Event to a
+running (or launching) app. Two pieces make this work, and both ship:
+
+1. **`CFBundleURLTypes` in the bundle** (ticket 04): `sleipnir build` writes one URL type into the `.app`'s
+   `Info.plist` listing every `capabilities.deepLinks.schemes` entry, so macOS knows the app owns those
+   schemes. (Getting the OS to actually route a click also requires the `.app` to be registered with Launch
+   Services — which happens when it is placed in `/Applications` or opened once; unlike Linux there is no
+   separate install step to write.)
+2. **An Apple Event (`GURL`) handler** (ticket 15): the runtime registers an `NSAppleEventManager` handler
+   for the Internet `GURL` event at startup (before the run loop), which is how macOS hands a custom-scheme
+   URL to the app. It is used instead of `application:openURLs:` because the vendored webview backend already
+   owns the single `NSApplicationDelegate`; the Apple Event handler coexists with it. Both **cold-start** (the
+   URL arrives as a `GURL` event during launch) and **warm** (delivered while running) deliveries funnel
+   through the same handler into `accept_deep_link`, so `getInitial()` returns a cold launch link and
+   `onOpen` fires for warm links — the same reception path as Linux. The handler is removed during the
+   deterministic shutdown sequence.
+
+## What is documented but NOT yet validated on Linux (`planned`, 0.7.0 packaging)
 
 Binding `myapp://` to Sleipnir at the OS level, and routing a click in a browser to a running instance, are
 **install-time** actions that a packaging story owns. 0.5.0-alpha has no installer and runs unpackaged
-binaries, so it stops at reception and only *documents* the registration recipe. **A dev-mode app with no
-installed `.desktop` cannot get the OS to route a `myapp://` click to it at all** — the resolver only knows
-schemes recorded in an installed desktop entry.
+binaries, so on Linux it stops at reception and only *documents* the registration recipe. **A dev-mode app
+with no installed `.desktop` cannot get the OS to route a `myapp://` click to it at all** — the resolver only
+knows schemes recorded in an installed desktop entry.
 
 To turn this from `planned` into `tested`, a future packaging release (0.7.0) must:
 

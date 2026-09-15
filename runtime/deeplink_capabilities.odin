@@ -11,8 +11,9 @@ package sleipnir
 //
 // The OTHER half of the capability — later links — is not a command but the reserved
 // sleipnir:deep-links:opened event (deeplink_events.odin), subscribed through sleipnir.deepLinks.onOpen.
-// Reception itself (accept_deep_link) is driven by the OS adapter (argv at startup this release), not the
-// frontend; the frontend only READS the launch link (this command) and LISTENS for later links (the event).
+// Reception itself (accept_deep_link) is driven by the OS adapter — argv at startup on Linux, an Apple Event
+// (`GURL`) handler on macOS (ticket 15, both cold + warm) — not the frontend; the frontend only READS the
+// launch link (this command) and LISTENS for later links (the event).
 //
 // Permission model (prompt §7, the smallest that draws a line): a single grant, deepLinks.read, gates
 // getInitial — holding a deep link is not a capability escalation, so read is all a frontend needs. There
@@ -48,5 +49,7 @@ deep_link_get_initial_command :: proc(ctx: ^Capability_Context, req: struct {}) 
 // NOT claimed as validated this release (docs/deep-links.md, prompt §7).
 @(private)
 register_deep_link_capabilities :: proc(app: ^App) {
-	capability(app, DEEP_LINK_GET_INITIAL_COMMAND, PERM_DEEP_LINKS_READ, Platform_Support{linux = .Tested}, deep_link_get_initial_command)
+	// macOS backend (ticket 15): the Apple Event (`GURL`) OS adapter delivers launch + live links; the
+	// reception/store/event path is the same as Linux.
+	capability(app, DEEP_LINK_GET_INITIAL_COMMAND, PERM_DEEP_LINKS_READ, Platform_Support{linux = .Tested, macos = .Tested}, deep_link_get_initial_command)
 }

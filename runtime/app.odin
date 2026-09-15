@@ -430,6 +430,11 @@ run :: proc(app: ^App) -> Error {
 	// no-op. It is the only OS adapter this release; later links (0.7.0 packaging) call accept_deep_link
 	// the same way. No native call, so it degrades to nothing where no link is present.
 	deeplink_capture_initial(app, os.args[1:])
+	// Install the macOS deep-link OS adapter (0.5.0 ticket 15): register the Apple Event (`GURL`) handler so
+	// a launch or live custom-scheme URL reaches deeplink_accept_os. Installed before the loop so a cold-start
+	// URL queued for the app is delivered as soon as the loop pumps. A no-op on Linux (deeplink_install returns
+	// false there — argv reception, captured above, covers it), so this never affects the Linux path.
+	webview.deeplink_install(deeplink_os_trampoline, app)
 	// Enter the event loop. A normal app runs the main window's loop; a windowless app runs a bare
 	// GTK loop with no window (0.4.0 ticket 17). Both iterate the same global default GMainContext,
 	// so a window created later is serviced by whichever loop is running.
