@@ -24,17 +24,13 @@ import "../dialogs"
 import "../runtime"
 import webview "../platform/webview"
 
-// Every capability here is implemented and runtime-tested on Linux only; macOS and
-// Windows remain planned (AGENTS.md platform states). authorize() turns a call on a
-// non-tested platform into CAPABILITY_UNAVAILABLE — no fake success.
-LINUX_TESTED :: runtime.Platform_Support {
-	linux = .Tested,
-}
-
-// Tested on Linux (GTK/GDK) and macOS (NSPasteboard) — the clipboard backend has a real Darwin
-// implementation (0.5.0 macOS port, ticket 07). Dialogs stay LINUX_TESTED until their Darwin backend
-// (NSAlert/NSOpenPanel/NSSavePanel) lands (ticket 08).
-CLIPBOARD_TESTED :: runtime.Platform_Support {
+// Every capability here is implemented and runtime-tested on Linux and macOS; Windows remains planned
+// (AGENTS.md platform states). authorize() turns a call on a non-tested platform into
+// CAPABILITY_UNAVAILABLE — no fake success.
+//
+// Tested on Linux (GTK/GDK) and macOS — both the clipboard (NSPasteboard, ticket 07) and the dialogs
+// (NSAlert / NSOpenPanel / NSSavePanel, ticket 08) have real Darwin backends (0.5.0 macOS port).
+DESKTOP_TESTED :: runtime.Platform_Support {
 	linux = .Tested,
 	macos = .Tested,
 }
@@ -135,15 +131,15 @@ Empty :: struct {}
 // config key, no new permission-switch case (mirrors ticket 14's window controls,
 // which added ops on window.read/window.manage with zero grant plumbing).
 register :: proc(app: ^runtime.App) {
-	runtime.capability(app, "sleipnir:dialog:open-file", "dialog.open", LINUX_TESTED, open_file_capability)
-	runtime.capability(app, "sleipnir:dialog:open-directory", "dialog.open", LINUX_TESTED, open_directory_capability)
-	runtime.capability(app, "sleipnir:dialog:save-file", "dialog.save", LINUX_TESTED, save_file_capability)
-	runtime.capability(app, "sleipnir:dialog:message", "dialog.message", LINUX_TESTED, message_capability)
-	runtime.capability(app, "sleipnir:dialog:confirm", "dialog.confirm", LINUX_TESTED, confirm_capability)
-	runtime.capability(app, "sleipnir:clipboard:read-text", "clipboard.readText", CLIPBOARD_TESTED, read_text_capability)
-	runtime.capability(app, "sleipnir:clipboard:write-text", "clipboard.writeText", CLIPBOARD_TESTED, write_text_capability)
-	runtime.capability(app, "sleipnir:clipboard:has-text", "clipboard.readText", CLIPBOARD_TESTED, has_text_capability)
-	runtime.capability(app, "sleipnir:clipboard:clear", "clipboard.writeText", CLIPBOARD_TESTED, clear_capability)
+	runtime.capability(app, "sleipnir:dialog:open-file", "dialog.open", DESKTOP_TESTED, open_file_capability)
+	runtime.capability(app, "sleipnir:dialog:open-directory", "dialog.open", DESKTOP_TESTED, open_directory_capability)
+	runtime.capability(app, "sleipnir:dialog:save-file", "dialog.save", DESKTOP_TESTED, save_file_capability)
+	runtime.capability(app, "sleipnir:dialog:message", "dialog.message", DESKTOP_TESTED, message_capability)
+	runtime.capability(app, "sleipnir:dialog:confirm", "dialog.confirm", DESKTOP_TESTED, confirm_capability)
+	runtime.capability(app, "sleipnir:clipboard:read-text", "clipboard.readText", DESKTOP_TESTED, read_text_capability)
+	runtime.capability(app, "sleipnir:clipboard:write-text", "clipboard.writeText", DESKTOP_TESTED, write_text_capability)
+	runtime.capability(app, "sleipnir:clipboard:has-text", "clipboard.readText", DESKTOP_TESTED, has_text_capability)
+	runtime.capability(app, "sleipnir:clipboard:clear", "clipboard.writeText", DESKTOP_TESTED, clear_capability)
 }
 
 // --- Handlers -----------------------------------------------------------------
