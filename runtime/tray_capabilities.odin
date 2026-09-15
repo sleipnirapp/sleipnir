@@ -128,11 +128,12 @@ tray_destroy_command :: proc(ctx: ^Capability_Context, req: struct {}) -> (struc
 // human-confirmed by the Tray Monitor reference app (ticket 14).
 @(private)
 register_tray_capabilities :: proc(app: ^App) {
-	linux_tested := Platform_Support{linux = .Tested}
-	capability(app, TRAY_GET_COMMAND, "tray.read", linux_tested, tray_get_command)
-	capability(app, TRAY_SET_TOOLTIP_COMMAND, "tray.manage", linux_tested, tray_set_tooltip_command)
-	capability(app, TRAY_SET_ICON_COMMAND, "tray.manage", linux_tested, tray_set_icon_command)
-	capability(app, TRAY_SET_VISIBLE_COMMAND, "tray.manage", linux_tested, tray_set_visible_command)
-	capability(app, TRAY_SET_MENU_COMMAND, "tray.manage", linux_tested, tray_set_menu_command)
-	capability(app, TRAY_DESTROY_COMMAND, "tray.manage", linux_tested, tray_destroy_command)
+	// macOS backend (ticket 12): NSStatusItem/NSStatusBar + the windowless NSApplication/CFRunLoop loop.
+	desktop_tested := Platform_Support{linux = .Tested, macos = .Tested}
+	capability(app, TRAY_GET_COMMAND, "tray.read", desktop_tested, tray_get_command)
+	capability(app, TRAY_SET_TOOLTIP_COMMAND, "tray.manage", desktop_tested, tray_set_tooltip_command)
+	capability(app, TRAY_SET_ICON_COMMAND, "tray.manage", desktop_tested, tray_set_icon_command)
+	capability(app, TRAY_SET_VISIBLE_COMMAND, "tray.manage", desktop_tested, tray_set_visible_command)
+	capability(app, TRAY_SET_MENU_COMMAND, "tray.manage", desktop_tested, tray_set_menu_command)
+	capability(app, TRAY_DESTROY_COMMAND, "tray.manage", desktop_tested, tray_destroy_command)
 }

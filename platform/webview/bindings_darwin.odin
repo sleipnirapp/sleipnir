@@ -288,13 +288,62 @@ register_asset_scheme :: proc(inst: Instance, resolver: Asset_Resolver, arg: raw
 }
 
 // --- windowless run loop (ticket 12) -----------------------------------------
+//
+// A resident, window-less macOS app (0.4.0 model) has no NSWindow to run [NSApp run] against, so this drives
+// the NSApplication event loop directly, the Cocoa counterpart of the Linux GMainContext iterate-until-stop
+// loop. init_windowless brings NSApplication up as an Accessory app (a menu-bar/status-bar app with no Dock
+// icon — the shape of a tray-resident app); run_windowless finishes launching, then pumps NSEvents until
+// the stop flag is set. Because Carbon hot-key events and NSStatusItem menu tracking are dispatched by the
+// main run loop while it pumps events, both the global-shortcut and tray backends stay live here.
+//
+// terminate_windowless must be safe from a background thread (a resident app's only exit is a worker or a
+// tray Quit), so it just sets the flag; the loop blocks on a bounded timeout (not distantFuture) and re-
+// checks it, giving a deterministic exit with no cross-thread run-loop wake to get wrong — the small idle
+// wake cost is negligible for a resident app. UI-thread-only for run/init (they ARE the UI thread).
 
+// Set from any thread by terminate_windowless, read on the loop thread — the windowless loop's stop
+// condition, mirroring the GTK backend's windowless_stop.
+@(private)
+windowless_stop: bool
+
+// How long a single pump blocks waiting for an event before re-checking the stop flag (seconds). Bounds
+// shutdown latency without busy-waiting.
+@(private)
+WINDOWLESS_POLL_INTERVAL :: NS.TimeInterval(0.25)
+
+// Bring NSApplication up for a windowless app. Accessory activation policy: a status-bar-only resident app
+// with no Dock icon. Always succeeds on a GUI session (sharedApplication creates the app object); returns
+// true so run() proceeds, matching the seam contract. UI-thread-only.
 init_windowless :: proc() -> bool {
-	return false
+	app := NS.Application_sharedApplication()
+	if app == nil {
+		return false
+	}
+	NS.Application_setActivationPolicy(app, .Accessory)
+	return true
 }
 
+// Run the native event loop with NO window (0.4.0 ticket 17). finishLaunching readies the app (the setup
+// [NSApp run] would do), then each iteration drains the next event under a fresh autorelease pool. Blocks
+// until terminate_windowless sets the stop flag. init_windowless must have succeeded first. UI-thread-only.
 run_windowless :: proc() {
+	app := NS.Application_sharedApplication()
+	NS.Application_finishLaunching(app)
+	windowless_stop = false
+	for !windowless_stop {
+		pool := NS.AutoreleasePool_init(NS.AutoreleasePool_alloc())
+		until := NS.Date_dateWithTimeIntervalSinceNow(WINDOWLESS_POLL_INTERVAL)
+		ev := NS.Application_nextEventMatchingMask(app, NS.EventMaskAny, until, NS.DefaultRunLoopMode, true)
+		if ev != nil {
+			NS.Application_sendEvent(app, ev)
+		}
+		NS.AutoreleasePool_drain(pool)
+	}
 }
 
+// Request the windowless loop to exit (0.4.0 ticket 17), the run_windowless counterpart. Safe from any
+// thread: it only sets the flag, which the loop re-checks each bounded pump. No cross-thread run-loop wake
+// is needed (the poll interval bounds the latency).
 terminate_windowless :: proc() {
+	windowless_stop = true
 }

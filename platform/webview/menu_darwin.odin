@@ -52,7 +52,7 @@ set_window_menu :: proc(inst: Instance, nodes: []Menu_Node, cb: Menu_Activate_Ca
 	root := NS.Menu_init(NS.Menu_alloc())
 	// Honour each node's enabled flag ourselves rather than AppKit's automatic enabling.
 	intrinsics.objc_send(nil, root, "setAutoenablesItems:", NS.BOOL(false))
-	build_menu_into(root, nodes)
+	build_menu_into(root, nodes, menu_action_sel)
 
 	app := NS.Application_sharedApplication()
 	NS.Application_setMainMenu(app, root) // retains root (and releases the previous main menu)
@@ -62,44 +62,46 @@ set_window_menu :: proc(inst: Instance, nodes: []Menu_Node, cb: Menu_Activate_Ca
 
 // Build `nodes` into `menu`, recursing into submenus. Mirrors the GTK build_menu_shell: separators,
 // submenus (a titled item carrying a child NSMenu), and activatable leaves (action/checkbox) whose
-// activation is wired to the shared action selector and whose id rides in representedObject.
+// activation is wired to `action_sel` and whose id rides in representedObject. `action_sel` is a parameter
+// so the SAME builder serves both the global main menu (menu_action_sel → the window menu callback) and the
+// tray menu (tray_action_sel → the tray callback), rather than duplicating the tree walk (tray_darwin.odin).
 @(private)
-build_menu_into :: proc(menu: ^NS.Menu, nodes: []Menu_Node) {
+build_menu_into :: proc(menu: ^NS.Menu, nodes: []Menu_Node, action_sel: NS.SEL) {
 	for node in nodes {
 		switch node.kind {
 		case .Separator:
 			// separatorItem is an autoreleased class-method item — addItem retains it; we own no +1.
 			NS.Menu_addItem(menu, NS.MenuItem_separatorItem())
 		case .Submenu:
-			item := make_menu_item(node, false)
+			item := make_menu_item(node, false, action_sel)
 			subtitle := ns_menu_string(node.label)
 			sub := NS.Menu_initWithTitle(NS.Menu_alloc(), subtitle)
 			intrinsics.objc_send(nil, subtitle, "release") // initWithTitle: copies it
 			intrinsics.objc_send(nil, sub, "setAutoenablesItems:", NS.BOOL(false))
-			build_menu_into(sub, node.children)
+			build_menu_into(sub, node.children, action_sel)
 			NS.MenuItem_setSubmenu(item, sub)
 			intrinsics.objc_send(nil, sub, "release") // the item now owns the submenu
 			NS.Menu_addItem(menu, item)
 			intrinsics.objc_send(nil, item, "release") // the menu now owns the item
 		case .Action, .Checkbox:
-			item := make_menu_item(node, true)
+			item := make_menu_item(node, true, action_sel)
 			NS.Menu_addItem(menu, item)
 			intrinsics.objc_send(nil, item, "release") // the menu now owns the item
 		}
 	}
 }
 
-// Create an NSMenuItem for a node. Activatable items (with_action) carry the shared action selector and
-// their Sleipnir id in representedObject (an owned NSString the item retains); a checkbox also gets its
-// on/off state. Submenu parents pass with_action=false (their submenu, not an action, does the work).
+// Create an NSMenuItem for a node. Activatable items (with_action) carry `action_sel` and their Sleipnir id
+// in representedObject (an owned NSString the item retains); a checkbox also gets its on/off state. Submenu
+// parents pass with_action=false (their submenu, not an action, does the work).
 @(private)
-make_menu_item :: proc(node: Menu_Node, with_action: bool) -> ^NS.MenuItem {
+make_menu_item :: proc(node: Menu_Node, with_action: bool, action_sel: NS.SEL) -> ^NS.MenuItem {
 	title := ns_menu_string(node.label)
 	defer intrinsics.objc_send(nil, title, "release") // initWithTitle: copies it
 	empty := NS.AT("")
 	item := NS.MenuItem_alloc()
 	if with_action {
-		item = NS.MenuItem_initWithTitle(item, title, menu_action_sel, empty)
+		item = NS.MenuItem_initWithTitle(item, title, action_sel, empty)
 		rep := ns_menu_string(node.id)
 		NS.MenuItem_setRepresentedObject(item, rep)
 		intrinsics.objc_send(nil, rep, "release") // the item retains it

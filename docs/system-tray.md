@@ -210,5 +210,16 @@ The **host-absent** `TRAY_UNAVAILABLE` branch is "compiles but not runtime-teste
 only runtime-verifiable on a host-less desktop, and none was available. The GTK3 Ayatana variant is
 deprecated upstream (steering new code toward `libayatana-appindicator-glib`, which drops the
 hand-it-a-`GtkMenu` convenience), but the whole GTK3 stack Sleipnir targets is in maintenance mode, so
-staying on this variant for 0.4.0-alpha is consistent, not a new risk. **macOS and Windows are
-planned.** See [platform-support.md](platform-support.md) for the platform-state vocabulary.
+staying on this variant for 0.4.0-alpha is consistent, not a new risk.
+
+The **macOS** backend (0.5.0 ticket 12) is `NSStatusItem` / `NSStatusBar`: the status item is created with
+a variable length, starts hidden (matching the SNI PASSIVE start), and shows its icon on the status
+button. Its menu is an ordinary `NSMenu` built by the **same** `build_menu_into` machinery as the global
+main menu, parameterised by the activation selector so a tray click routes to the tray callback (source
+`tray-menu`) with no duplicated tree walk. The resident, window-less model runs on a windowless
+`NSApplication` loop (`init_windowless` brings the app up as an Accessory app — a status-bar app with no
+Dock icon; `run_windowless` finishes launching and pumps `NSEvent`s until `terminate_windowless` sets the
+stop flag), which also keeps Carbon global-shortcut events and status-item menu tracking live. The system
+status bar is always available in a GUI session, so the tray is `available` on macOS whenever one is
+configured. **Windows is planned.** See [platform-support.md](platform-support.md) for the platform-state
+vocabulary.
