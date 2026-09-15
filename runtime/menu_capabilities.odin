@@ -170,10 +170,13 @@ menu_set_item_label_command :: proc(ctx: ^Capability_Context, req: Menu_Set_Item
 // exercised by the tray reference app (ticket 14) via the shared builder.
 @(private)
 register_menu_capabilities :: proc(app: ^App) {
-	linux_tested := Platform_Support{linux = .Tested}
-	capability(app, MENU_SET_APPLICATION_COMMAND, "menu.manage", linux_tested, menu_set_application_command)
-	capability(app, MENU_SET_WINDOW_COMMAND, "menu.manage", linux_tested, menu_set_window_command)
-	capability(app, MENU_SET_ITEM_ENABLED_COMMAND, "menu.manage", linux_tested, menu_set_item_enabled_command)
-	capability(app, MENU_SET_ITEM_CHECKED_COMMAND, "menu.manage", linux_tested, menu_set_item_checked_command)
-	capability(app, MENU_SET_ITEM_LABEL_COMMAND, "menu.manage", linux_tested, menu_set_item_label_command)
+	// Runtime-tested on Linux (in-window GtkMenuBar) and macOS (global NSMenu main menu bar, 0.5.0 port
+	// ticket 11): the menu model, gate and state path are headless-tested on both, and each has a real
+	// native builder behind the same set_window_menu seam. The on-screen render is HITL on both platforms.
+	desktop_tested := Platform_Support{linux = .Tested, macos = .Tested}
+	capability(app, MENU_SET_APPLICATION_COMMAND, "menu.manage", desktop_tested, menu_set_application_command)
+	capability(app, MENU_SET_WINDOW_COMMAND, "menu.manage", desktop_tested, menu_set_window_command)
+	capability(app, MENU_SET_ITEM_ENABLED_COMMAND, "menu.manage", desktop_tested, menu_set_item_enabled_command)
+	capability(app, MENU_SET_ITEM_CHECKED_COMMAND, "menu.manage", desktop_tested, menu_set_item_checked_command)
+	capability(app, MENU_SET_ITEM_LABEL_COMMAND, "menu.manage", desktop_tested, menu_set_item_label_command)
 }
