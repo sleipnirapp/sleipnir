@@ -1,9 +1,29 @@
 # Sleipnir build workflow. The underlying commands are intentionally plain so
 # they stay understandable without reading the Makefile (see AGENTS.md).
 
-# WebKitGTK + libstdc++ link flags for the Odin build, resolved via pkg-config so
-# the long, distro-specific library list never gets hardcoded (see the ticket-01
-# research). Odin foreign-imports libwebview.a; these satisfy its references.
+# Link flags for the Odin build. Odin foreign-imports libwebview.a; these satisfy
+# its references to the platform WebView backend. The set is OS-specific — WebKitGTK
+# via pkg-config on Linux, the WebKit/Cocoa frameworks on macOS — so it is selected
+# from `uname` here rather than hardcoded (see the ticket-01/macOS-port research).
+UNAME_S := $(shell uname -s)
+
+ifeq ($(UNAME_S),Darwin)
+# macOS: the Cocoa/WKWebView backend links the WebKit + Cocoa frameworks and libc++
+# (the analog of Linux's -lstdc++, since libwebview.a is C++). No pkg-config: system
+# frameworks are named directly. The tray backend is part of the runtime but needs no
+# separate library on macOS (NSStatusItem is in AppKit, under the Cocoa umbrella).
+MAC_FRAMEWORKS := -framework WebKit -framework Cocoa -lc++
+ODIN_LDFLAGS := -extra-linker-flags:"$(MAC_FRAMEWORKS)"
+# The dialogs/clipboard capabilities use AppKit (NSAlert/NSOpenPanel/NSPasteboard),
+# which the Cocoa framework already provides — so they need no library beyond the base
+# set, unlike Linux where gtk-3.0 is added.
+GTK_LDFLAGS  := -extra-linker-flags:"$(MAC_FRAMEWORKS)"
+# The Notes example adds SQLite (-lsqlite3, resolved from the system/Homebrew dylib) on
+# top of the base frameworks; kept separate so only the app that needs SQLite links it.
+NOTES_LDFLAGS := -extra-linker-flags:"$(MAC_FRAMEWORKS) -lsqlite3"
+else
+# Linux (and other pkg-config hosts): the WebKitGTK backend, resolved via pkg-config so
+# the long, distro-specific library list never gets hardcoded.
 WEBKIT_PKG  := webkit2gtk-4.1
 
 # The system tray (0.4.0 ticket 11) is part of the runtime, so EVERY Sleipnir binary
@@ -28,6 +48,7 @@ GTK_LDFLAGS  := -extra-linker-flags:"$(shell pkg-config --libs $(WEBKIT_PKG) $(G
 # WebKit pkg-config line. Kept separate from the hello flags so only the app that
 # needs SQLite links it (AGENTS.md: smallest surface per binary).
 NOTES_LDFLAGS := -extra-linker-flags:"$(shell pkg-config --libs $(WEBKIT_PKG) $(GTK_PKG) $(TRAY_PKG) sqlite3) -lstdc++"
+endif
 
 # The runtime imports its embedded assets + capability grants through the `gen`
 # named collection (X3): `import "gen:generated"` resolves to <collection>/generated.

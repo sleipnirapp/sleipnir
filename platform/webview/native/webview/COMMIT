@@ -12,15 +12,17 @@ build system, tests, docs, or language bindings. webview/webview is header-only:
 compiling one translation unit that #includes <webview/webview.h> with
 -DWEBVIEW_STATIC yields the whole C API (see ../lib.cc and ../build_libwebview.sh).
 
-The out-of-scope platform backends (macOS/Cocoa, Windows/Edge) are dropped:
-`detail/platform/darwin/**` and `detail/platform/windows/**` are omitted. Their
-backend headers (backends/cocoa_webkit.hh, backends/win32_edge.hh) are kept
-because backends.hh includes all three unconditionally, but their bodies — and
-their includes of the platform sub-headers — sit behind WEBVIEW_PLATFORM_DARWIN /
-WEBVIEW_PLATFORM_WINDOWS guards, so they compile to nothing on Linux. The
-cross-platform seam therefore stays intact: adding macOS or Windows later means
-restoring the matching `detail/platform/<os>/**` subtree from this same commit —
-no runtime rewrite.
+The Linux (WebKitGTK) and macOS (Cocoa/WKWebView) backend subtrees are vendored;
+the Windows (Edge) subtree is not. `detail/platform/darwin/**` was restored from
+this pinned commit for the macOS port (ticket 02); `detail/platform/windows/**`
+remains omitted. All three backend headers (backends/cocoa_webkit.hh,
+gtk_webkitgtk.hh, win32_edge.hh) are kept because backends.hh includes all three
+unconditionally, but each body — and its includes of the platform sub-headers —
+sits behind a WEBVIEW_PLATFORM_DARWIN / _MACOS / _WINDOWS guard, so the Windows
+backend compiles to nothing on Linux and macOS. The cross-platform seam therefore
+stays intact: adding Windows later means restoring `detail/platform/windows/**`
+from this same commit — no runtime rewrite.
 
 To refresh: re-copy `core/include/` from the pinned commit, excluding
-`detail/platform/darwin/**` and `detail/platform/windows/**`.
+`detail/platform/windows/**` (keep `detail/platform/darwin/**` and
+`detail/platform/linux/**`).

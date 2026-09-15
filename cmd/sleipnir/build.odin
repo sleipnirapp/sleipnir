@@ -220,11 +220,20 @@ executable_name :: proc(product_name: string, allocator := context.allocator) ->
 }
 
 // link_flags_for returns the extra linker flags for a build, or ok=false (having
-// printed a diagnostic) when they cannot be resolved. On Linux this is the WebKitGTK
-// pkg-config link line, the app's declared `build.linkLibraries` pkg-config modules
-// (X3 — deny-by-default: an app links only what it declares), plus the C++ runtime
-// (libwebview.a is C++). A faithful port of the Makefile's NOTES_LDFLAGS, kept a
-// pure pkg-config call.
+// printed a diagnostic) when they cannot be resolved.
+//
+// On Linux this is the WebKitGTK pkg-config link line, the app's declared
+// `build.linkLibraries` pkg-config modules (X3 — deny-by-default: an app links only
+// what it declares), plus the C++ runtime (libwebview.a is C++). A faithful port of
+// the Makefile's NOTES_LDFLAGS, kept a pure pkg-config call.
+//
+// On macOS the Cocoa/WKWebView backend links the WebKit + Cocoa frameworks and libc++
+// (the macOS analog of Linux's -lstdc++); the tray is part of the runtime but needs no
+// separate library there. macOS has no pkg-config for system frameworks, so each
+// declared `build.linkLibraries` entry is mapped to a plain `-l<name>` flag (e.g.
+// "sqlite3" -> "-lsqlite3") — the natural macOS analog of the Linux pkg-config lib. An
+// entry needing a `-framework` or a multi-library expansion is NOT yet handled on
+// macOS; that richer mapping is a documented follow-up (docs/platform-support.md).
 @(private)
 link_flags_for :: proc(libraries: []string, allocator := context.allocator) -> (string, bool) {
 	when ODIN_OS == .Linux {
@@ -243,8 +252,19 @@ link_flags_for :: proc(libraries: []string, allocator := context.allocator) -> (
 		}
 		libs := strings.trim_space(string(out))
 		return strings.concatenate({libs, " -lstdc++"}, allocator), true
+	} else when ODIN_OS == .Darwin {
+		b := strings.builder_make(context.temp_allocator)
+		strings.write_string(&b, "-framework WebKit -framework Cocoa -lc++")
+		for lib in libraries {
+			// Each linkLibraries entry is a plain library name (as on Linux, where it is
+			// a pkg-config module); on macOS it becomes -l<name>, which resolves the
+			// system/Homebrew dylib. A `-framework`-style dependency is out of scope here.
+			strings.write_string(&b, " -l")
+			strings.write_string(&b, lib)
+		}
+		return strings.clone(strings.to_string(b), allocator), true
 	} else {
-		fmt.eprintln("error: sleipnir build currently supports Linux/WebKitGTK build hosts only")
+		fmt.eprintln("error: sleipnir build supports Linux (WebKitGTK) and macOS (Cocoa/WebKit) build hosts")
 		return "", false
 	}
 }
