@@ -4,13 +4,13 @@
 ## Platform states
 
 Use exactly three states; never claim support that isn't runtime-tested. State is per-capability, so a
-platform can be partially tested — the macOS port (0.5.0) is in progress: its window and
-application-lifecycle surface is runtime-tested, while the rest of the native capability library is still
-being ported and degrades honestly to `*_UNAVAILABLE` until each backend lands.
+platform can be partially tested. The macOS port (0.5.0) is now complete: every native capability seam has
+a Cocoa/WebKit backend and reports `macos = .Tested`, with the same honest `*_UNAVAILABLE` degrade as Linux
+where a runtime prerequisite is absent (e.g. an unbundled binary for notifications, or an OS-refused hotkey).
 
 ```text
 Linux:   tested
-macOS:   in progress — window + application lifecycle tested; native capabilities being ported
+macOS:   tested (0.5.0 port — Cocoa/WKWebView across every capability seam)
 Windows: planned
 ```
 
@@ -51,7 +51,7 @@ matching `.desktop`, so on GNOME/Wayland the compositor commonly binds the short
 surfaced as `SHORTCUT_UNAVAILABLE` — the honest state — and firing a shortcut on-screen while the app
 is unfocused is a documented follow-up, not a shipped-and-validated behaviour this release.
 
-### macOS (0.5.0 port — in progress)
+### macOS (0.5.0 port — complete)
 
 The macOS backend is Cocoa + WKWebView, behind the same platform seams as Linux. The Odin↔AppKit
 **binding approach** (chosen in ticket 03, reused by every later capability ticket): Odin's standard
@@ -84,7 +84,7 @@ and notarization are a documented follow-up, out of scope for this release.
 | Window controls (`show`/`hide`/`focus`/`minimize`/`maximize`/`restore`/`setSize`/`getSize`/`setResizable`) | tested | drive the `NSWindow` (ticket 03) |
 | Window placement (`setPosition`/`getPosition`/`setAlwaysOnTop`) | tested | supported on macOS (unlike Wayland) — Cocoa screen coordinates (ticket 03) |
 | Native close interception + application lifecycle | tested | `NSWindowDelegate windowShouldClose:` veto; clean shutdown (ticket 03) |
-| `sleipnir://` embedded asset scheme | planned | `ASSET_SCHEME_FAILED`; dev mode works without it (ticket 05) |
+| `sleipnir://` embedded asset scheme | tested | WKWebView `WKURLSchemeHandler`, registered on the configuration at view-creation via a minimal vendored-backend hook; resolver serves bytes + content type and 404s misses (ticket 05) |
 | Application directories (`paths.*`) + `$APP_*` roots | tested | `~/Library/Application Support/<id>` (data, config), `~/Library/Caches/<id>` (cache) (ticket 06) |
 | Safe external URLs (`shell.openExternal`) | tested | opens via `/usr/bin/open` with the URL as a separate argv element (ticket 06) |
 | Clipboard (`clipboard.readText`/`writeText`/`hasText`/`clear`) | tested | NSPasteboard general pasteboard (ticket 07) |

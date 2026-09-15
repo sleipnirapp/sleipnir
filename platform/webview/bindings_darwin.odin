@@ -281,11 +281,7 @@ on_window_should_close :: proc(sender: ^NS.Window) -> NS.BOOL {
 	return false // NO: do not let AppKit close the window
 }
 
-// --- production asset scheme (ticket 05) -------------------------------------
-
-register_asset_scheme :: proc(inst: Instance, resolver: Asset_Resolver, arg: rawptr) -> bool {
-	return false
-}
+// --- production asset scheme (ticket 05) — see asset_scheme_darwin.odin -------
 
 // --- windowless run loop (ticket 12) -----------------------------------------
 //
