@@ -110,7 +110,30 @@ run_build :: proc(project: string) -> int {
 	}
 	exe_name := executable_name(c.product_name)
 	defer delete(exe_name)
-	exe_path, _ := filepath.join({c.build.output_dir, exe_name})
+
+	// On macOS the output is a `.app` bundle (Contents/MacOS/<exe> + Info.plist), the structure the OS
+	// requires for bundled-app features (notifications, deep-link URL types) and the anchor for later code
+	// signing; every other host emits the bare executable into outputDir (0.5.0 macOS port, ticket 04).
+	// The compile target (exe_path) is the only thing that differs — the compile invocation is shared.
+	bundle_dir := ""
+	exe_path := ""
+	when ODIN_OS == .Darwin {
+		bundle_dir, _ = filepath.join({c.build.output_dir, strings.concatenate({c.product_name, ".app"})})
+		macos_dir, _ := filepath.join({bundle_dir, "Contents", "MacOS"})
+		resources_dir, _ := filepath.join({bundle_dir, "Contents", "Resources"})
+		defer delete(macos_dir)
+		defer delete(resources_dir)
+		if mk := os.make_directory_all(macos_dir); mk != nil && !os.is_dir(macos_dir) {
+			fmt.eprintfln("error: could not create bundle directory: %s", macos_dir)
+			return 1
+		}
+		// Resources/ is created for later bundled resources / code signing; empty is valid.
+		os.make_directory_all(resources_dir)
+		exe_path, _ = filepath.join({macos_dir, exe_name})
+	} else {
+		exe_path, _ = filepath.join({c.build.output_dir, exe_name})
+	}
+	defer delete(bundle_dir)
 	defer delete(exe_path)
 
 	flags, flags_ok := link_flags_for(c.build.link_libraries)
@@ -125,8 +148,18 @@ run_build :: proc(project: string) -> int {
 		return 1
 	}
 
-	// 7. Report the resulting executable path.
-	fmt.printfln("built %s", exe_path)
+	// 7. On macOS, write the bundle's Info.plist; report the resulting artifact path.
+	when ODIN_OS == .Darwin {
+		plist_path, _ := filepath.join({bundle_dir, "Contents", "Info.plist"})
+		defer delete(plist_path)
+		if !write_info_plist(plist_path, c, exe_name) {
+			fmt.eprintfln("error: could not write %s", plist_path)
+			return 1
+		}
+		fmt.printfln("built %s", bundle_dir)
+	} else {
+		fmt.printfln("built %s", exe_path)
+	}
 	return 0
 }
 

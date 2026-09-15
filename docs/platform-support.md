@@ -71,6 +71,13 @@ pkg-config); binaries link `-framework WebKit -framework Cocoa` and libc++ (the 
 `-lstdc++`). `build.linkLibraries` entries map to plain `-l<name>` flags on macOS (e.g. `"sqlite3"` →
 `-lsqlite3`); a `-framework`/multi-library mapping is a documented follow-up.
 
+**Bundling (ticket 04):** on macOS `sleipnir build` emits a `.app` bundle
+(`<ProductName>.app/Contents/{MacOS/<exe>, Info.plist, Resources/}`) rather than a bare executable — the
+structure the OS requires for notifications and deep-link URL types, and the anchor for later signing. The
+`Info.plist` carries the bundle id, name and version from `sleipnir.json` and a `CFBundleURLTypes` entry
+for every declared `capabilities.deepLinks.schemes` scheme (ticket 15 delivery relies on it). Code signing
+and notarization are a documented follow-up, out of scope for this release.
+
 | Area | macOS state | Notes |
 | --- | --- | --- |
 | Compile + toolchain (whole Odin tree, `sleipnir build`) | tested | ticket 01/02 |
