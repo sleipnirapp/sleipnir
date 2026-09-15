@@ -91,7 +91,8 @@ and notarization are a documented follow-up, out of scope for this release.
 | Richer dialogs (`dialog.message`/`confirm`; open/save/directory) | tested | NSAlert + NSOpenPanel/NSSavePanel, app-modal (ticket 08) |
 | Native menus (`menu.*`) | tested | global NSMenu main menu bar (NSApp.mainMenu), not an in-window bar (ticket 11) |
 | Filesystem watchers (`fs.watch.*`) | tested | FSEvents, recursive by design; rename degrades to remove+create, best-effort (ticket 09) |
-| Drag-drop, system tray, notifications, global shortcuts, deep links | planned | honest `*_UNAVAILABLE` until each Darwin backend lands (tickets 05, 10, 12–15) |
+| File drag-and-drop (`sleipnir:drag-drop:*`) | tested | `NSDraggingDestination` on the WKWebView (per-instance subclass); file-URL drops only (ticket 10) |
+| System tray, notifications, global shortcuts, deep links, `sleipnir://` assets | planned | honest `*_UNAVAILABLE` until each Darwin backend lands (tickets 05, 12–15) |
 
 Requirements (prompt §27): Linux native-capability implementations must run; Linux dialogs, clipboard,
 and filesystem scopes must be **runtime-tested**; dev mode and embedded production mode must work;

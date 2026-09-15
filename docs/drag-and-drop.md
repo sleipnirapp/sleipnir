@@ -107,9 +107,20 @@ Drag-drop has no command response, so these surface in logs rather than a reject
 
 See [error-model.md](error-model.md) for the shared error envelope and the `code` discriminant.
 
-## Linux backend & availability
+## Platform backends & availability
 
-The Linux backend installs a native GTK drop target on the WebView widget on the tested
-GTK/WebKitGTK target, with **zero new dependencies**. The capability is `available` there whenever
-the grant is present; see [platform-support.md](platform-support.md) for the honest per-capability
-platform matrix. macOS and Windows seams are planned, not implemented.
+The **Linux** backend installs a native GTK drop target on the WebView widget on the tested
+GTK/WebKitGTK target, with **zero new dependencies**.
+
+The **macOS** backend (0.5.0 ticket 10) makes the WKWebView a Cocoa dragging destination: it re-points
+the view instance at a runtime subclass (`object_setClass`, the per-instance technique KVO uses — Apple's
+WKWebView class is never mutated globally) that overrides `draggingEntered:` / `draggingUpdated:` /
+`draggingExited:` / `performDragOperation:`, and registers the instance for the file-URL dragged type only.
+This deliberately replaces WKWebView's own HTML5 drop site (§5: drop-into-native only, no page cooperation),
+and the file-URL-only registration is the structural gate that keeps non-file drags out. Unlike GTK — which
+fires a spurious `drag-leave` before every drop — Cocoa delivers either `draggingExited:` or
+`performDragOperation:`, never both, so the enter→dropped / enter→left sequence needs no coalescing.
+
+The capability is `available` on either platform whenever the `dragDrop.files` grant is present; see
+[platform-support.md](platform-support.md) for the honest per-capability platform matrix. The Windows seam
+is planned, not implemented.
