@@ -328,11 +328,17 @@ inspect_scheme_and_scope_validators :: proc(t: ^testing.T) {
 }
 
 // first_unsupported_capability is the §21 "detect unsupported APIs" gate: a capability not tested on the
-// build platform makes inspect refuse. Every 0.5.0 capability is linux-tested, so it never trips today.
+// build platform makes inspect refuse. POLICY_CAPS is fs.watch.start + shortcuts.register, both
+// linux-tested with planned macOS/Windows arms (their Darwin backends are later ports — tickets 09/13), so
+// the gate passes on Linux and correctly trips on another host until those land.
 @(test)
 inspect_first_unsupported_capability :: proc(t: ^testing.T) {
 	_, found := first_unsupported_capability(POLICY_CAPS)
-	testing.expect(t, !found, "linux-tested capabilities are supported on this platform")
+	when ODIN_OS == .Linux {
+		testing.expect(t, !found, "linux-tested capabilities are supported on Linux")
+	} else {
+		testing.expect(t, found, "a linux-only capability is unsupported on this platform")
+	}
 
 	unsupported := []contract.Capability_Spec {
 		{command = "sleipnir:future:op", permission = "future.use", platforms = {"planned", "planned", "planned"}},

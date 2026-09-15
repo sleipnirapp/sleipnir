@@ -155,9 +155,9 @@ and shares the 0.4.0 addressing contract (unknown id → `WINDOW_NOT_FOUND`, ter
 | `maximize` | `sleipnir:window:maximize` | `window.manage` | Maximize | `maximized` |
 | `restore` | `sleipnir:window:restore` | `window.manage` | Un-maximize + un-minimize | `restored` |
 | `setResizable` | `sleipnir:window:set-resizable` | `window.manage` | Toggle user resizability | — |
-| `getPosition` | `sleipnir:window:get-position` | `window.read` | **Unavailable on Wayland** | — |
-| `setPosition` | `sleipnir:window:set-position` | `window.manage` | **Unavailable on Wayland** | — |
-| `setAlwaysOnTop` | `sleipnir:window:set-always-on-top` | `window.manage` | **Unavailable on Wayland** | — |
+| `getPosition` | `sleipnir:window:get-position` | `window.read` | **Unavailable on Wayland**; supported on macOS | — |
+| `setPosition` | `sleipnir:window:set-position` | `window.manage` | **Unavailable on Wayland**; supported on macOS | — |
+| `setAlwaysOnTop` | `sleipnir:window:set-always-on-top` | `window.manage` | **Unavailable on Wayland**; supported on macOS | — |
 
 **Geometry validation.** `setSize` rejects a non-positive dimension, or one beyond
 `MAX_WINDOW_DIMENSION` (32767), with **`INVALID_WINDOW_GEOMETRY`** *before* any native call — a pure,
@@ -170,10 +170,12 @@ coordinates, or force it above others. Rather than fake success, `setPosition`, 
 `setAlwaysOnTop` return **`WINDOW_OPERATION_UNAVAILABLE`** — the honest *per-operation* degradation,
 distinct from `CAPABILITY_UNAVAILABLE` (which the gate raises when the whole window capability is
 unavailable on a platform). They are shipped present-but-unavailable, not omitted, so the typed API
-surface is complete and the platform seam stays forward-portable (a future X11 / macOS / Windows
-backend can implement them). **Coordinate semantics:** no coordinate-based operation is honoured on
-Wayland this release; when a backend implements them, positions are top-left screen coordinates in
-logical pixels.
+surface is complete and the platform seam stays forward-portable. **macOS (0.5.0 port) DOES implement
+them** — `setPosition`/`getPosition` drive and read the `NSWindow` frame origin and `setAlwaysOnTop` sets
+the window level (floating vs normal) — so on macOS these return success, not `WINDOW_OPERATION_UNAVAILABLE`.
+**Coordinate semantics:** on macOS positions are **Cocoa screen coordinates** — the origin is the window
+frame's bottom-left — so `setPosition`/`getPosition` round-trip; on Wayland no coordinate-based operation
+is honoured this release.
 
 `moved` is **not** emitted (see the events section) — setPosition is unavailable and a
 compositor-driven move cannot be observed honestly on Wayland.

@@ -1,6 +1,7 @@
 package tests
 
 import "core:encoding/json"
+import "core:fmt"
 import "core:testing"
 import sleipnir "../runtime"
 
@@ -18,7 +19,8 @@ runtime_info_reports_the_build_facts :: proc(t: ^testing.T) {
 	testing.expect_value(t, info.protocol_version, 1)
 	testing.expect_value(t, info.runtime_version, sleipnir.RUNTIME_VERSION)
 	testing.expect_value(t, info.mode, "embedded")
-	testing.expect_value(t, info.platform, "linux")
+	// The build's platform, from the PLATFORM constant — "linux" on Linux, "macos" on macOS.
+	testing.expect_value(t, info.platform, sleipnir.PLATFORM)
 }
 
 @(test)
@@ -28,11 +30,13 @@ runtime_info_marshals_to_the_wire_contract :: proc(t: ^testing.T) {
 	// the contract silently otherwise.
 	data, err := json.marshal(sleipnir.runtime_info(), allocator = context.temp_allocator)
 	testing.expect(t, err == nil)
-	testing.expect_value(
-		t,
-		string(data),
-		`{"protocolVersion":1,"runtimeVersion":"0.5.0-alpha","mode":"embedded","platform":"linux"}`,
+	// The platform field is the build's PLATFORM constant, so build the expected wire shape from it
+	// rather than hardcoding one OS.
+	expected := fmt.tprintf(
+		`{{"protocolVersion":1,"runtimeVersion":"0.5.0-alpha","mode":"embedded","platform":%q}}`,
+		sleipnir.PLATFORM,
 	)
+	testing.expect_value(t, string(data), expected)
 }
 
 @(test)

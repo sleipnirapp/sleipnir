@@ -1,5 +1,6 @@
 package sleipnir
 
+import "core:fmt"
 import "core:testing"
 
 // Handshake wiring (handshake.odin). These reach the package-private
@@ -28,9 +29,11 @@ dispatching_the_handshake_returns_the_runtime_info :: proc(t: ^testing.T) {
 
 	response := dispatch(&app, Request{id = "h", command = RUNTIME_INFO_COMMAND})
 	testing.expect(t, response.ok)
-	testing.expect_value(
-		t,
-		response.payload,
-		`{"protocolVersion":1,"runtimeVersion":"0.5.0-alpha","mode":"embedded","platform":"linux"}`,
+	// The platform field reflects the build's PLATFORM constant (handshake.odin) — "linux" on Linux,
+	// "macos" on macOS — so the expected payload is built from it rather than hardcoded to one OS.
+	expected := fmt.tprintf(
+		`{{"protocolVersion":1,"runtimeVersion":"0.5.0-alpha","mode":"embedded","platform":%q}}`,
+		PLATFORM,
 	)
+	testing.expect_value(t, response.payload, expected)
 }

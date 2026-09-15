@@ -50,6 +50,33 @@ free_cap_app :: proc(app: ^sleipnir.App) {
 	delete(app.capabilities)
 }
 
+// Platform support tested on the HOST platform, so the gate/dispatch units exercise a SUPPORTED
+// capability wherever they run (the gate is platform-neutral; only the per-OS .Tested flag differs). On a
+// non-host platform the same capability would be CAPABILITY_UNAVAILABLE, which is the honest degrade, not
+// what these permission/dispatch tests are checking.
+@(private = "file")
+host_tested :: proc() -> sleipnir.Platform_Support {
+	when ODIN_OS == .Darwin {
+		return {macos = .Tested}
+	} else when ODIN_OS == .Windows {
+		return {windows = .Tested}
+	} else {
+		return {linux = .Tested}
+	}
+}
+
+// Platform support tested on some platform OTHER than the host — so the capability is genuinely
+// unsupported here, exercising the honest CAPABILITY_UNAVAILABLE degrade regardless of which OS runs the
+// test (on macOS a {macos = .Tested} cap would be available, defeating the check).
+@(private = "file")
+non_host_tested :: proc() -> sleipnir.Platform_Support {
+	when ODIN_OS == .Darwin {
+		return {linux = .Tested}
+	} else {
+		return {macos = .Tested}
+	}
+}
+
 // A registered capability lands in the capabilities registry (not commands), with
 // its permission and captured contract types.
 @(test)
@@ -57,7 +84,7 @@ capability_registers_with_metadata :: proc(t: ^testing.T) {
 	app := new_cap_app()
 	defer free_cap_app(&app)
 
-	sleipnir.capability(&app, "sleipnir:test:echo", "dialog.open", {linux = .Tested}, echo_capability)
+	sleipnir.capability(&app, "sleipnir:test:echo", "dialog.open", host_tested(), echo_capability)
 
 	entry, found := app.capabilities["sleipnir:test:echo"]
 	testing.expect(t, found)
@@ -73,8 +100,8 @@ capability_rejects_duplicate :: proc(t: ^testing.T) {
 	app := new_cap_app()
 	defer free_cap_app(&app)
 
-	sleipnir.capability(&app, "sleipnir:test:echo", "dialog.open", {linux = .Tested}, echo_capability)
-	sleipnir.capability(&app, "sleipnir:test:echo", "dialog.open", {linux = .Tested}, echo_capability)
+	sleipnir.capability(&app, "sleipnir:test:echo", "dialog.open", host_tested(), echo_capability)
+	sleipnir.capability(&app, "sleipnir:test:echo", "dialog.open", host_tested(), echo_capability)
 	testing.expect_value(t, len(app.capabilities), 1)
 }
 
@@ -94,7 +121,7 @@ command_refuses_reserved_namespace :: proc(t: ^testing.T) {
 dispatch_denies_ungranted_capability :: proc(t: ^testing.T) {
 	app := new_cap_app()
 	defer free_cap_app(&app)
-	sleipnir.capability(&app, "sleipnir:test:echo", "dialog.open", {linux = .Tested}, echo_capability)
+	sleipnir.capability(&app, "sleipnir:test:echo", "dialog.open", host_tested(), echo_capability)
 
 	response := sleipnir.dispatch(
 		&app,
@@ -112,7 +139,7 @@ dispatch_runs_granted_capability :: proc(t: ^testing.T) {
 	app := new_cap_app()
 	defer free_cap_app(&app)
 	app.capability_config = sleipnir.Capability_Config{dialog_open = true}
-	sleipnir.capability(&app, "sleipnir:test:echo", "dialog.open", {linux = .Tested}, echo_capability)
+	sleipnir.capability(&app, "sleipnir:test:echo", "dialog.open", host_tested(), echo_capability)
 
 	response := sleipnir.dispatch(
 		&app,
@@ -129,8 +156,9 @@ dispatch_reports_unavailable_capability :: proc(t: ^testing.T) {
 	app := new_cap_app()
 	defer free_cap_app(&app)
 	app.capability_config = sleipnir.Capability_Config{dialog_open = true}
-	// Only macos declared tested; on this Linux host the capability is unavailable.
-	sleipnir.capability(&app, "sleipnir:test:echo", "dialog.open", {macos = .Tested}, echo_capability)
+	// Declared tested only on a non-host platform, so the capability is unavailable on whatever OS runs
+	// this test (a fake success on an unsupported platform is exactly what the gate must prevent).
+	sleipnir.capability(&app, "sleipnir:test:echo", "dialog.open", non_host_tested(), echo_capability)
 
 	response := sleipnir.dispatch(
 		&app,

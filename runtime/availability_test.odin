@@ -43,8 +43,20 @@ free_avail_app :: proc(app: ^App) {
 	delete(app.capabilities)
 }
 
+// A capability tested on the HOST platform — so these availability-model tests (probe/permission/status
+// logic) exercise a supported capability wherever they run, not just on Linux. The model itself is
+// platform-neutral; only the per-OS .Tested flag differs. (The deliberately-unsupported cases below set
+// their own Platform_Support, e.g. {linux = .Planned}, rather than using this helper.)
 @(private = "file")
-tested_linux :: proc() -> Platform_Support {return Platform_Support{linux = .Tested}}
+tested_host :: proc() -> Platform_Support {
+	when ODIN_OS == .Darwin {
+		return Platform_Support{macos = .Tested}
+	} else when ODIN_OS == .Windows {
+		return Platform_Support{windows = .Tested}
+	} else {
+		return Platform_Support{linux = .Tested}
+	}
+}
 
 // --- §1 Capability metadata ---------------------------------------------------
 
@@ -56,7 +68,7 @@ capability_public_name_projects_command :: proc(t: ^testing.T) {
 	app := new_avail_app()
 	defer free_avail_app(&app)
 
-	capability(&app, "sleipnir:tray:set-icon", "tray.manage", tested_linux(), noop_cap)
+	capability(&app, "sleipnir:tray:set-icon", "tray.manage", tested_host(), noop_cap)
 	name, ok := capability_public_name("sleipnir:tray:set-icon", context.temp_allocator)
 	testing.expect(t, ok)
 	testing.expect_value(t, name, "tray.setIcon")
@@ -72,8 +84,8 @@ capability_duplicate_command_refused :: proc(t: ^testing.T) {
 	app := new_avail_app()
 	defer free_avail_app(&app)
 
-	capability(&app, "sleipnir:demo:one", "dialog.open", tested_linux(), noop_cap)
-	capability(&app, "sleipnir:demo:one", "dialog.save", tested_linux(), noop_cap)
+	capability(&app, "sleipnir:demo:one", "dialog.open", tested_host(), noop_cap)
+	capability(&app, "sleipnir:demo:one", "dialog.save", tested_host(), noop_cap)
 	testing.expect_value(t, len(app.capabilities), 1)
 	entry := app.capabilities["sleipnir:demo:one"]
 	testing.expect_value(t, entry.permission, "dialog.open") // first wins
@@ -87,8 +99,8 @@ capability_duplicate_public_name_refused :: proc(t: ^testing.T) {
 	app := new_avail_app()
 	defer free_avail_app(&app)
 
-	capability(&app, "sleipnir:demo:read-text", "dialog.open", tested_linux(), noop_cap)
-	capability(&app, "sleipnir:demo:readText", "dialog.open", tested_linux(), noop_cap)
+	capability(&app, "sleipnir:demo:read-text", "dialog.open", tested_host(), noop_cap)
+	capability(&app, "sleipnir:demo:readText", "dialog.open", tested_host(), noop_cap)
 	testing.expect_value(t, len(app.capabilities), 1)
 	_, has := app.capabilities["sleipnir:demo:readText"]
 	testing.expect(t, !has, "the colliding public-name registration must be refused")
@@ -101,7 +113,7 @@ capability_invalid_public_name_refused :: proc(t: ^testing.T) {
 	app := new_avail_app()
 	defer free_avail_app(&app)
 
-	capability(&app, "sleipnir:demo:123", "dialog.open", tested_linux(), noop_cap)
+	capability(&app, "sleipnir:demo:123", "dialog.open", tested_host(), noop_cap)
 	testing.expect_value(t, len(app.capabilities), 0)
 }
 
@@ -112,7 +124,7 @@ availability_available_when_supported_and_granted :: proc(t: ^testing.T) {
 	app := new_avail_app()
 	defer free_avail_app(&app)
 	app.capability_config = Capability_Config{dialog_open = true}
-	capability(&app, "sleipnir:demo:open", "dialog.open", tested_linux(), noop_cap)
+	capability(&app, "sleipnir:demo:open", "dialog.open", tested_host(), noop_cap)
 
 	info, ok := get_capability(&app, "demo.open")
 	testing.expect(t, ok)
@@ -128,7 +140,7 @@ availability_permission_denied_when_not_granted :: proc(t: ^testing.T) {
 	app := new_avail_app()
 	defer free_avail_app(&app)
 	// grant NOT set
-	capability(&app, "sleipnir:demo:open", "dialog.open", tested_linux(), noop_cap)
+	capability(&app, "sleipnir:demo:open", "dialog.open", tested_host(), noop_cap)
 
 	info, _ := get_capability(&app, "demo.open")
 	testing.expect_value(t, info.status, "permission-denied")
@@ -159,7 +171,7 @@ availability_unavailable_when_probe_fails :: proc(t: ^testing.T) {
 	app := new_avail_app()
 	defer free_avail_app(&app)
 	app.capability_config = Capability_Config{dialog_open = true}
-	capability(&app, "sleipnir:demo:open", "dialog.open", tested_linux(), noop_cap, probe_false)
+	capability(&app, "sleipnir:demo:open", "dialog.open", tested_host(), noop_cap, probe_false)
 
 	info, _ := get_capability(&app, "demo.open")
 	testing.expect_value(t, info.status, "unavailable")
@@ -173,7 +185,7 @@ availability_available_when_probe_passes :: proc(t: ^testing.T) {
 	app := new_avail_app()
 	defer free_avail_app(&app)
 	app.capability_config = Capability_Config{dialog_open = true}
-	capability(&app, "sleipnir:demo:open", "dialog.open", tested_linux(), noop_cap, probe_true)
+	capability(&app, "sleipnir:demo:open", "dialog.open", tested_host(), noop_cap, probe_true)
 
 	info, _ := get_capability(&app, "demo.open")
 	testing.expect_value(t, info.status, "available")
@@ -185,8 +197,8 @@ availability_available_when_probe_passes :: proc(t: ^testing.T) {
 availability_list_is_sorted :: proc(t: ^testing.T) {
 	app := new_avail_app()
 	defer free_avail_app(&app)
-	capability(&app, "sleipnir:demo:zebra", "dialog.open", tested_linux(), noop_cap)
-	capability(&app, "sleipnir:demo:alpha", "dialog.open", tested_linux(), noop_cap)
+	capability(&app, "sleipnir:demo:zebra", "dialog.open", tested_host(), noop_cap)
+	capability(&app, "sleipnir:demo:alpha", "dialog.open", tested_host(), noop_cap)
 
 	infos := list_capabilities(&app, context.temp_allocator)
 	testing.expect_value(t, len(infos), 2)
@@ -206,7 +218,7 @@ introspection_get_capability_through_dispatch :: proc(t: ^testing.T) {
 	app := new_avail_app()
 	defer free_avail_app(&app)
 	app.capability_config = Capability_Config{dialog_open = true}
-	capability(&app, "sleipnir:demo:open", "dialog.open", tested_linux(), noop_cap)
+	capability(&app, "sleipnir:demo:open", "dialog.open", tested_host(), noop_cap)
 
 	res := call(&app, RUNTIME_GET_CAPABILITY_COMMAND, `{"name":"demo.open"}`)
 	testing.expect(t, res.ok, "get-capability should succeed")
@@ -233,8 +245,8 @@ introspection_get_capability_unknown_name :: proc(t: ^testing.T) {
 introspection_list_capabilities_through_dispatch :: proc(t: ^testing.T) {
 	app := new_avail_app()
 	defer free_avail_app(&app)
-	capability(&app, "sleipnir:demo:alpha", "dialog.open", tested_linux(), noop_cap)
-	capability(&app, "sleipnir:demo:beta", "dialog.save", tested_linux(), noop_cap)
+	capability(&app, "sleipnir:demo:alpha", "dialog.open", tested_host(), noop_cap)
+	capability(&app, "sleipnir:demo:beta", "dialog.save", tested_host(), noop_cap)
 
 	res := call(&app, RUNTIME_LIST_CAPABILITIES_COMMAND, "")
 	testing.expect(t, res.ok)
@@ -250,7 +262,7 @@ introspection_list_capabilities_through_dispatch :: proc(t: ^testing.T) {
 introspection_answered_during_shutdown :: proc(t: ^testing.T) {
 	app := new_avail_app()
 	defer free_avail_app(&app)
-	capability(&app, "sleipnir:demo:alpha", "dialog.open", tested_linux(), noop_cap)
+	capability(&app, "sleipnir:demo:alpha", "dialog.open", tested_host(), noop_cap)
 	sync.atomic_store(&app.state, .Stopping)
 
 	res := call(&app, RUNTIME_LIST_CAPABILITIES_COMMAND, "")

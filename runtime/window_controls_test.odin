@@ -104,20 +104,31 @@ window_state_ops_ok :: proc(t: ^testing.T) {
 	testing.expect(t, set_window_resizable(&app, "main", false) == nil)
 }
 
-// The Wayland-restricted operations are honest-unavailable: on a LIVE window they report
-// WINDOW_OPERATION_UNAVAILABLE rather than faking success (prompt §9). This is the "position
-// validation" / "unsupported operation" case — the runtime never pretends to place or stack a window
-// the compositor owns.
+// Window placement is platform-specific (prompt §9). On the GNOME/Wayland backend it is honest-
+// unavailable — on a LIVE window setPosition/getPosition/setAlwaysOnTop report WINDOW_OPERATION_UNAVAILABLE
+// rather than faking success, because the compositor owns placement. On macOS (0.5.0 port ticket 03) the
+// same operations are supported (NSWindow frame origin / level), so on a headless test window they resolve
+// without error. Asserted per-platform so each backend's real contract is pinned.
 @(test)
-window_unsupported_ops_report_unavailable :: proc(t: ^testing.T) {
+window_placement_platform_contract :: proc(t: ^testing.T) {
 	app := new_controls_app()
 	defer window_registry_free(&app)
 	reg_sized(&app, "main", 800, 600)
 
-	_, gp := get_window_position(&app, "main")
-	testing.expect_value(t, gp.?.code, error_code_string(.WINDOW_OPERATION_UNAVAILABLE))
-	testing.expect_value(t, set_window_position(&app, "main", 10, 20).?.code, error_code_string(.WINDOW_OPERATION_UNAVAILABLE))
-	testing.expect_value(t, set_window_always_on_top(&app, "main", true).?.code, error_code_string(.WINDOW_OPERATION_UNAVAILABLE))
+	when ODIN_OS == .Darwin {
+		// Supported on macOS: the ops succeed (a headless nil-view window resolves deterministically,
+		// with no native call).
+		_, gp := get_window_position(&app, "main")
+		testing.expect(t, gp == nil, "getPosition is supported on macOS")
+		testing.expect(t, set_window_position(&app, "main", 10, 20) == nil, "setPosition is supported on macOS")
+		testing.expect(t, set_window_always_on_top(&app, "main", true) == nil, "setAlwaysOnTop is supported on macOS")
+	} else {
+		// Honest-unavailable on Wayland: never a phantom (0,0) or a faked success.
+		_, gp := get_window_position(&app, "main")
+		testing.expect_value(t, gp.?.code, error_code_string(.WINDOW_OPERATION_UNAVAILABLE))
+		testing.expect_value(t, set_window_position(&app, "main", 10, 20).?.code, error_code_string(.WINDOW_OPERATION_UNAVAILABLE))
+		testing.expect_value(t, set_window_always_on_top(&app, "main", true).?.code, error_code_string(.WINDOW_OPERATION_UNAVAILABLE))
+	}
 }
 
 // Every control op on an unknown id fails with WINDOW_NOT_FOUND rather than crashing — the same

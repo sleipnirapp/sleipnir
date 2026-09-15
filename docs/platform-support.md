@@ -3,11 +3,14 @@
 
 ## Platform states
 
-Use exactly three states; never claim support that isn't runtime-tested.
+Use exactly three states; never claim support that isn't runtime-tested. State is per-capability, so a
+platform can be partially tested — the macOS port (0.5.0) is in progress: its window and
+application-lifecycle surface is runtime-tested, while the rest of the native capability library is still
+being ported and degrades honestly to `*_UNAVAILABLE` until each backend lands.
 
 ```text
 Linux:   tested
-macOS:   planned
+macOS:   in progress — window + application lifecycle tested; native capabilities being ported
 Windows: planned
 ```
 
@@ -47,6 +50,36 @@ the runtime does not yet export a Wayland parent-window handle at bind time and 
 matching `.desktop`, so on GNOME/Wayland the compositor commonly binds the shortcut inactive. That is
 surfaced as `SHORTCUT_UNAVAILABLE` — the honest state — and firing a shortcut on-screen while the app
 is unfocused is a documented follow-up, not a shipped-and-validated behaviour this release.
+
+### macOS (0.5.0 port — in progress)
+
+The macOS backend is Cocoa + WKWebView, behind the same platform seams as Linux. The Odin↔AppKit
+**binding approach** (chosen in ticket 03, reused by every later capability ticket): Odin's standard
+library already binds a broad AppKit surface in `core:sys/darwin/Foundation` (NSWindow, NSApplication,
+NSMenu, NSPasteboard, NSOpenPanel/NSSavePanel, NSScreen, plus the Objective-C runtime and a
+`WindowDelegate` builder), and Odin has first-class Objective-C interop via `intrinsics.objc_send`. So a
+Darwin seam calls the bound `NS.*` procedures where they exist and drops to
+`intrinsics.objc_send(Ret, obj, "selector:", args…)` for the few methods Odin has not bound — mirroring how
+the Linux side hand-binds the GTK symbols it needs, and keeping the smallest dependency surface (no
+third-party binding set). No AppKit type crosses a public seam; the native window handle comes from
+`webview_get_native_handle` (an `NSWindow*` / `WKWebView*`). See
+`platform/webview/bindings_darwin.odin` for the reference pattern (window controls + an `NSWindowDelegate`
+`windowShouldClose:` close-veto).
+
+**Build / link:** the vendored webview compiles its Cocoa/WKWebView backend as Objective-C++ (no
+pkg-config); binaries link `-framework WebKit -framework Cocoa` and libc++ (the macOS analog of Linux's
+`-lstdc++`). `build.linkLibraries` entries map to plain `-l<name>` flags on macOS (e.g. `"sqlite3"` →
+`-lsqlite3`); a `-framework`/multi-library mapping is a documented follow-up.
+
+| Area | macOS state | Notes |
+| --- | --- | --- |
+| Compile + toolchain (whole Odin tree, `sleipnir build`) | tested | ticket 01/02 |
+| Window controls (`show`/`hide`/`focus`/`minimize`/`maximize`/`restore`/`setSize`/`getSize`/`setResizable`) | tested | drive the `NSWindow` (ticket 03) |
+| Window placement (`setPosition`/`getPosition`/`setAlwaysOnTop`) | tested | supported on macOS (unlike Wayland) — Cocoa screen coordinates (ticket 03) |
+| Native close interception + application lifecycle | tested | `NSWindowDelegate windowShouldClose:` veto; clean shutdown (ticket 03) |
+| `sleipnir://` embedded asset scheme | planned | `ASSET_SCHEME_FAILED`; dev mode works without it (ticket 05) |
+| Application directories / `shell.openExternal` | planned | ticket 06 |
+| Clipboard, dialogs, drag-drop, native menus, system tray, notifications, global shortcuts, filesystem watchers, deep links | planned | honest `*_UNAVAILABLE` until each Darwin backend lands (tickets 05–15) |
 
 Requirements (prompt §27): Linux native-capability implementations must run; Linux dialogs, clipboard,
 and filesystem scopes must be **runtime-tested**; dev mode and embedded production mode must work;

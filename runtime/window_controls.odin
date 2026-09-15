@@ -10,18 +10,20 @@ import webview "../platform/webview"
 // permissions and the existing window ops seam (platform/webview) — this is not a new capability
 // namespace, just more operations on the one already there (ticket 14).
 //
-// Honesty over completeness (prompt §9). Only the operations reliable on the tested GNOME/Wayland
-// GTK3 backend are implemented for real; the operations the compositor does not let a client drive
-// return WINDOW_OPERATION_UNAVAILABLE rather than pretending to succeed:
+// Honesty over completeness (prompt §9). Availability is per-platform. On the tested GNOME/Wayland GTK3
+// backend the operations the compositor does not let a client drive return WINDOW_OPERATION_UNAVAILABLE
+// rather than pretending to succeed; on macOS (0.5.0 port, ticket 03) these same operations work, because
+// AppKit does let a client place and float its windows:
 //
 //   - setPosition / getPosition — Wayland gives clients no global window coordinates and ignores a
-//     client move; the compositor owns placement. Honest-unavailable, never a phantom (0,0).
-//   - setAlwaysOnTop — keep-above is an X11 hint the Wayland compositor does not honour for clients.
+//     client move; the compositor owns placement. Honest-unavailable on Linux, never a phantom (0,0).
+//     On macOS they drive/read the NSWindow frame origin (Cocoa screen coordinates).
+//   - setAlwaysOnTop — keep-above is an X11 hint the Wayland compositor does not honour for clients;
+//     on macOS it sets the NSWindow level (floating vs normal).
 //
-// The platform seam procs for those stay portable (a future X11 / macOS / Windows backend can
-// implement them), so the API surface is complete and forward-portable while this release is honest
-// about what Wayland actually does. Coordinate semantics for whatever ships are documented in
-// docs/windows.md.
+// The split is a compile-time `when ODIN_OS` in the placement ops below, so each platform keeps exactly
+// its own behavior and the API surface stays complete and forward-portable. Coordinate semantics for
+// whatever ships are documented in docs/windows.md.
 //
 // Threading (prompt §29): every op here is UI-thread-only — it touches the WebView / GtkWindow,
 // which is not thread-safe. Each looks the window up through the mutex-guarded registry, then makes
@@ -187,40 +189,72 @@ set_window_resizable :: proc(app: ^App, id: string, resizable: bool) -> Maybe(Co
 	return nil
 }
 
-// --- honest-unavailable operations (prompt §9, Wayland-restricted) ------------
+// --- window placement (prompt §9) — platform-conditional -----------------------
 //
-// These address the window normally (so a ghost/destroyed id still reports WINDOW_NOT_FOUND /
-// WINDOW_DESTROYED, the same as every other op) and then report WINDOW_OPERATION_UNAVAILABLE, because
-// the GNOME/Wayland backend does not let a client drive them (see the file comment). They are shipped
-// present-but-unavailable rather than omitted so the typed API surface is complete and the seam stays
-// forward-portable; they never fake success (prompt §9).
+// Window placement is one of the few operations whose availability is platform-specific rather than
+// per-window: macOS lets a client place and float its windows (NSWindow setFrameOrigin / frame / level —
+// bindings_darwin.odin), so these operate for real there; the GNOME/Wayland GTK3 backend does not — the
+// compositor owns placement and exposes no global coordinates — so on Linux they report
+// WINDOW_OPERATION_UNAVAILABLE rather than faking success or a phantom (0,0). The split is a compile-time
+// `when ODIN_OS` so each platform keeps exactly its own behavior; the Darwin seam procs
+// (webview.set_position/get_position/set_always_on_top) exist only there. They address the window normally
+// first (so a ghost/destroyed id still reports WINDOW_NOT_FOUND / WINDOW_DESTROYED, like every other op)
+// and, for a headless (nil-view) test window, resolve deterministically without a native call. Coordinate
+// semantics (Cocoa bottom-left screen coordinates on macOS) are documented in docs/windows.md.
 
-// Read a window's screen position (prompt §9 getPosition / window.read). Unavailable on Wayland — the
-// compositor exposes no global window coordinates. UI-thread-only.
+// Read a window's screen position (prompt §9 getPosition / window.read). Works on macOS; Wayland exposes
+// no global window coordinates, so it is WINDOW_OPERATION_UNAVAILABLE there. UI-thread-only.
 get_window_position :: proc(app: ^App, id: string) -> (Window_Position, Maybe(Command_Error)) {
-	_, err := window_control_target(app, id)
+	win, err := window_control_target(app, id)
 	if err != nil {
 		return {}, err
 	}
-	return {}, runtime_error(.WINDOW_OPERATION_UNAVAILABLE, "reading window position is not available on this platform")
+	when ODIN_OS == .Darwin {
+		if win.view != nil {
+			x, y, ok := webview.get_position(win.view)
+			if !ok {
+				return {}, runtime_error(.WINDOW_OPERATION_FAILED, "the native window position could not be read")
+			}
+			return Window_Position{x = x, y = y}, nil
+		}
+		return Window_Position{x = 0, y = 0}, nil // headless test window
+	} else {
+		return {}, runtime_error(.WINDOW_OPERATION_UNAVAILABLE, "reading window position is not available on this platform")
+	}
 }
 
-// Move a window to a screen position (prompt §9 setPosition / window.manage). Unavailable on Wayland —
-// the compositor owns window placement and ignores a client move. UI-thread-only.
+// Move a window to a screen position (prompt §9 setPosition / window.manage). Works on macOS; Wayland
+// ignores a client move (the compositor owns placement), so it is WINDOW_OPERATION_UNAVAILABLE there.
+// UI-thread-only.
 set_window_position :: proc(app: ^App, id: string, x, y: int) -> Maybe(Command_Error) {
-	_, err := window_control_target(app, id)
+	win, err := window_control_target(app, id)
 	if err != nil {
 		return err
 	}
-	return runtime_error(.WINDOW_OPERATION_UNAVAILABLE, "setting window position is not available on this platform")
+	when ODIN_OS == .Darwin {
+		if win.view != nil && !webview.set_position(win.view, x, y) {
+			return runtime_error(.WINDOW_OPERATION_FAILED, "the native window could not be moved")
+		}
+		return nil
+	} else {
+		return runtime_error(.WINDOW_OPERATION_UNAVAILABLE, "setting window position is not available on this platform")
+	}
 }
 
-// Keep a window above others (prompt §9 setAlwaysOnTop / window.manage). Unavailable on Wayland —
-// keep-above is an X11 hint the compositor does not honour for clients. UI-thread-only.
+// Keep a window above others (prompt §9 setAlwaysOnTop / window.manage). Works on macOS (NSWindow level);
+// on Wayland keep-above is an X11 hint the compositor does not honour, so it is WINDOW_OPERATION_UNAVAILABLE
+// there. UI-thread-only.
 set_window_always_on_top :: proc(app: ^App, id: string, enabled: bool) -> Maybe(Command_Error) {
-	_, err := window_control_target(app, id)
+	win, err := window_control_target(app, id)
 	if err != nil {
 		return err
 	}
-	return runtime_error(.WINDOW_OPERATION_UNAVAILABLE, "always-on-top is not available on this platform")
+	when ODIN_OS == .Darwin {
+		if win.view != nil && !webview.set_always_on_top(win.view, enabled) {
+			return runtime_error(.WINDOW_OPERATION_FAILED, "the native window level could not be set")
+		}
+		return nil
+	} else {
+		return runtime_error(.WINDOW_OPERATION_UNAVAILABLE, "always-on-top is not available on this platform")
+	}
 }

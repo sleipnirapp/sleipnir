@@ -414,29 +414,34 @@ application_exit_command :: proc(ctx: ^Capability_Context, req: Application_Exit
 // seam-ready, so authorize() reports CAPABILITY_UNAVAILABLE there rather than a fake success.
 @(private)
 register_window_application_capabilities :: proc(app: ^App) {
-	linux_tested := Platform_Support{linux = .Tested}
-	capability(app, WINDOW_CREATE_COMMAND, "window.create", linux_tested, window_create_command)
-	capability(app, WINDOW_GET_COMMAND, "window.read", linux_tested, window_get_command)
-	capability(app, WINDOW_LIST_COMMAND, "window.read", linux_tested, window_list_command)
-	capability(app, WINDOW_SHOW_COMMAND, "window.manage", linux_tested, window_show_command)
-	capability(app, WINDOW_HIDE_COMMAND, "window.manage", linux_tested, window_hide_command)
-	capability(app, WINDOW_FOCUS_COMMAND, "window.manage", linux_tested, window_focus_command)
-	capability(app, WINDOW_CLOSE_COMMAND, "window.manage", linux_tested, window_close_command)
-	capability(app, WINDOW_DESTROY_COMMAND, "window.manage", linux_tested, window_destroy_command)
+	// The window and application-lifecycle capabilities are runtime-tested on BOTH Linux (GTK3/Wayland)
+	// and macOS (Cocoa/WKWebView, 0.5.0 port ticket 03): the window-control seam (show/hide/focus/
+	// minimise/maximise/restore/size/resizable), native close interception and window placement all have
+	// a real Darwin backend (platform/webview/bindings_darwin.odin), and the app lifecycle runs on the
+	// Cocoa loop. So authorize() offers them on macOS too, not just Linux. (Windows stays .Planned.)
+	desktop_tested := Platform_Support{linux = .Tested, macos = .Tested}
+	capability(app, WINDOW_CREATE_COMMAND, "window.create", desktop_tested, window_create_command)
+	capability(app, WINDOW_GET_COMMAND, "window.read", desktop_tested, window_get_command)
+	capability(app, WINDOW_LIST_COMMAND, "window.read", desktop_tested, window_list_command)
+	capability(app, WINDOW_SHOW_COMMAND, "window.manage", desktop_tested, window_show_command)
+	capability(app, WINDOW_HIDE_COMMAND, "window.manage", desktop_tested, window_hide_command)
+	capability(app, WINDOW_FOCUS_COMMAND, "window.manage", desktop_tested, window_focus_command)
+	capability(app, WINDOW_CLOSE_COMMAND, "window.manage", desktop_tested, window_close_command)
+	capability(app, WINDOW_DESTROY_COMMAND, "window.manage", desktop_tested, window_destroy_command)
 	// Richer window controls (0.5.0 ticket 14): getters on window.read, mutators on window.manage —
 	// reusing the existing grants, no new permission. setPosition/getPosition/setAlwaysOnTop are
-	// registered like the rest (linux .Tested — the window CAPABILITY is available); their ops return
-	// WINDOW_OPERATION_UNAVAILABLE, the honest per-operation degradation on Wayland.
-	capability(app, WINDOW_SET_TITLE_COMMAND, "window.manage", linux_tested, window_set_title_command)
-	capability(app, WINDOW_GET_SIZE_COMMAND, "window.read", linux_tested, window_get_size_command)
-	capability(app, WINDOW_SET_SIZE_COMMAND, "window.manage", linux_tested, window_set_size_command)
-	capability(app, WINDOW_GET_POSITION_COMMAND, "window.read", linux_tested, window_get_position_command)
-	capability(app, WINDOW_SET_POSITION_COMMAND, "window.manage", linux_tested, window_set_position_command)
-	capability(app, WINDOW_MINIMIZE_COMMAND, "window.manage", linux_tested, window_minimize_command)
-	capability(app, WINDOW_MAXIMIZE_COMMAND, "window.manage", linux_tested, window_maximize_command)
-	capability(app, WINDOW_RESTORE_COMMAND, "window.manage", linux_tested, window_restore_command)
-	capability(app, WINDOW_SET_RESIZABLE_COMMAND, "window.manage", linux_tested, window_set_resizable_command)
-	capability(app, WINDOW_SET_ALWAYS_ON_TOP_COMMAND, "window.manage", linux_tested, window_set_always_on_top_command)
-	capability(app, APPLICATION_GET_INFO_COMMAND, "application.read", linux_tested, application_get_info_command)
-	capability(app, APPLICATION_EXIT_COMMAND, "application.exit", linux_tested, application_exit_command)
+	// registered like the rest; their ops work on macOS and return WINDOW_OPERATION_UNAVAILABLE on
+	// Wayland (the honest per-operation, per-platform degradation — window_controls.odin).
+	capability(app, WINDOW_SET_TITLE_COMMAND, "window.manage", desktop_tested, window_set_title_command)
+	capability(app, WINDOW_GET_SIZE_COMMAND, "window.read", desktop_tested, window_get_size_command)
+	capability(app, WINDOW_SET_SIZE_COMMAND, "window.manage", desktop_tested, window_set_size_command)
+	capability(app, WINDOW_GET_POSITION_COMMAND, "window.read", desktop_tested, window_get_position_command)
+	capability(app, WINDOW_SET_POSITION_COMMAND, "window.manage", desktop_tested, window_set_position_command)
+	capability(app, WINDOW_MINIMIZE_COMMAND, "window.manage", desktop_tested, window_minimize_command)
+	capability(app, WINDOW_MAXIMIZE_COMMAND, "window.manage", desktop_tested, window_maximize_command)
+	capability(app, WINDOW_RESTORE_COMMAND, "window.manage", desktop_tested, window_restore_command)
+	capability(app, WINDOW_SET_RESIZABLE_COMMAND, "window.manage", desktop_tested, window_set_resizable_command)
+	capability(app, WINDOW_SET_ALWAYS_ON_TOP_COMMAND, "window.manage", desktop_tested, window_set_always_on_top_command)
+	capability(app, APPLICATION_GET_INFO_COMMAND, "application.read", desktop_tested, application_get_info_command)
+	capability(app, APPLICATION_EXIT_COMMAND, "application.exit", desktop_tested, application_exit_command)
 }
