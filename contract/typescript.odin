@@ -69,13 +69,18 @@ emit_app_contract_ts :: proc(r: ^Resolved, allocator := context.allocator) -> st
 // emit_app_api_ts renders the per-app wrappers file: the `commands.<group>.<name>`
 // object and typed event wrappers, importing primitives from `@sleipnir/runtime`.
 emit_app_api_ts :: proc(r: ^Resolved, allocator := context.allocator) -> string {
+	// Build the wrappers first so the imports can reflect exactly what the body uses, keeping a strict
+	// `tsc` (noUnusedLocals) happy. `invoke` rides every command wrapper and `listen` every event wrapper,
+	// so their need follows the wrapper counts; the `t` type namespace, however, is referenced only by a
+	// wrapper that actually names a contract type — an app whose contract HAS types but whose (few or zero)
+	// wrappers reference none must NOT import it, or the import is unused and the production build fails.
+	wrappers := strings.builder_make(context.temp_allocator)
+	emit_command_wrappers(&wrappers, r)
+	emit_event_wrappers(&wrappers, r)
+	body := strings.to_string(wrappers)
+
 	b := strings.builder_make(allocator)
 	w_ts_header(&b)
-	// Import only the primitives the file actually uses, so a strict `tsc` (noUnusedLocals)
-	// accepts the generated file. `invoke` is used only when the app registers its own
-	// commands; `listen` only when it declares its own events. An app that uses only reserved
-	// built-in capabilities (whose wrappers live in the universal runtime slice) registers
-	// neither, so no primitive is imported at all.
 	needs_invoke := len(r.commands) > 0
 	needs_listen := len(r.events) > 0
 	if needs_invoke && needs_listen {
@@ -85,12 +90,13 @@ emit_app_api_ts :: proc(r: ^Resolved, allocator := context.allocator) -> string 
 	} else if needs_listen {
 		strings.write_string(&b, "import { listen } from \"@sleipnir/runtime\";\n")
 	}
-	if type_count(r) > 0 {
+	// Emit the type import only when a wrapper actually references the `t.` namespace, not merely when the
+	// contract declares types — a capability-light app (only reserved built-ins) has no wrappers to use it.
+	if type_count(r) > 0 && strings.contains(body, "t.") {
 		strings.write_string(&b, "import type * as t from \"./sleipnir-contract.ts\";\n")
 	}
 	strings.write_string(&b, "\n")
-	emit_command_wrappers(&b, r)
-	emit_event_wrappers(&b, r)
+	strings.write_string(&b, body)
 	return strings.to_string(b)
 }
 

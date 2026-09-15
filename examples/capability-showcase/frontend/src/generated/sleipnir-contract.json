@@ -368,7 +368,7 @@
       "response": "Application_Exit_Result",
       "permission": "application.exit",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "application.getInfo": {
       "command": "sleipnir:application:get-info",
@@ -376,7 +376,7 @@
       "response": "Application_Info_Response",
       "permission": "application.read",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "clipboard.clear": {
       "command": "sleipnir:clipboard:clear",
@@ -384,7 +384,7 @@
       "response": "",
       "permission": "clipboard.writeText",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "clipboard.hasText": {
       "command": "sleipnir:clipboard:has-text",
@@ -392,7 +392,7 @@
       "response": "Clipboard_Has_Text",
       "permission": "clipboard.readText",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "clipboard.readText": {
       "command": "sleipnir:clipboard:read-text",
@@ -400,7 +400,7 @@
       "response": "Clipboard_Text",
       "permission": "clipboard.readText",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "clipboard.writeText": {
       "command": "sleipnir:clipboard:write-text",
@@ -408,7 +408,7 @@
       "response": "",
       "permission": "clipboard.writeText",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "deepLinks.getInitial": {
       "command": "sleipnir:deep-links:get-initial",
@@ -416,7 +416,7 @@
       "response": "Deep_Link_Initial",
       "permission": "deepLinks.read",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "dialog.confirm": {
       "command": "sleipnir:dialog:confirm",
@@ -424,7 +424,7 @@
       "response": "Confirm_Result",
       "permission": "dialog.confirm",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "dialog.message": {
       "command": "sleipnir:dialog:message",
@@ -432,7 +432,7 @@
       "response": "",
       "permission": "dialog.message",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "dialog.openDirectory": {
       "command": "sleipnir:dialog:open-directory",
@@ -440,7 +440,7 @@
       "response": "Open_Directory_Result",
       "permission": "dialog.open",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "dialog.openFile": {
       "command": "sleipnir:dialog:open-file",
@@ -448,7 +448,7 @@
       "response": "Open_File_Result",
       "permission": "dialog.open",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "dialog.saveFile": {
       "command": "sleipnir:dialog:save-file",
@@ -456,7 +456,7 @@
       "response": "Save_File_Result",
       "permission": "dialog.save",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "fs.authorizePath": {
       "command": "sleipnir:fs:authorize-path",
@@ -528,7 +528,7 @@
       "response": "File_Watcher",
       "permission": "filesystem.watch",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "fs.watch.list": {
       "command": "sleipnir:fs:watch:list",
@@ -536,7 +536,7 @@
       "response": "Watch_List_Result",
       "permission": "filesystem.watch",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "fs.watch.start": {
       "command": "sleipnir:fs:watch:start",
@@ -544,7 +544,7 @@
       "response": "File_Watcher",
       "permission": "filesystem.watch",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "fs.watch.stop": {
       "command": "sleipnir:fs:watch:stop",
@@ -552,7 +552,7 @@
       "response": "",
       "permission": "filesystem.watch",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "fs.writeBytes": {
       "command": "sleipnir:fs:write-bytes",
@@ -576,7 +576,7 @@
       "response": "",
       "permission": "menu.manage",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "menu.setItemChecked": {
       "command": "sleipnir:menu:set-item-checked",
@@ -584,7 +584,7 @@
       "response": "",
       "permission": "menu.manage",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "menu.setItemEnabled": {
       "command": "sleipnir:menu:set-item-enabled",
@@ -592,7 +592,7 @@
       "response": "",
       "permission": "menu.manage",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "menu.setItemLabel": {
       "command": "sleipnir:menu:set-item-label",
@@ -600,7 +600,7 @@
       "response": "",
       "permission": "menu.manage",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "menu.setWindow": {
       "command": "sleipnir:menu:set-window",
@@ -608,7 +608,7 @@
       "response": "",
       "permission": "menu.manage",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "notifications.isAvailable": {
       "command": "sleipnir:notifications:is-available",
@@ -616,7 +616,7 @@
       "response": "Notifications_Availability",
       "permission": "notifications.show",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "notifications.show": {
       "command": "sleipnir:notifications:show",
@@ -624,7 +624,7 @@
       "response": "Notifications_Show_Response",
       "permission": "notifications.show",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "paths.getApplicationDirectories": {
       "command": "sleipnir:paths:get-application-directories",
@@ -632,7 +632,7 @@
       "response": "Application_Directories",
       "permission": "paths.read",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "shell.openExternal": {
       "command": "sleipnir:shell:open-external",
@@ -640,7 +640,7 @@
       "response": "",
       "permission": "shell.openExternal",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "shortcuts.list": {
       "command": "sleipnir:shortcuts:list",
@@ -648,7 +648,7 @@
       "response": "Shortcuts_List_Response",
       "permission": "shortcuts.read",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "shortcuts.register": {
       "command": "sleipnir:shortcuts:register",
@@ -656,7 +656,7 @@
       "response": "Shortcut_Info",
       "permission": "shortcuts.manage",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "shortcuts.unregister": {
       "command": "sleipnir:shortcuts:unregister",
@@ -664,7 +664,7 @@
       "response": "",
       "permission": "shortcuts.manage",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "tray.destroy": {
       "command": "sleipnir:tray:destroy",
@@ -672,7 +672,7 @@
       "response": "",
       "permission": "tray.manage",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "tray.get": {
       "command": "sleipnir:tray:get",
@@ -680,7 +680,7 @@
       "response": "Tray_Info",
       "permission": "tray.read",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "tray.setIcon": {
       "command": "sleipnir:tray:set-icon",
@@ -688,7 +688,7 @@
       "response": "",
       "permission": "tray.manage",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "tray.setMenu": {
       "command": "sleipnir:tray:set-menu",
@@ -696,7 +696,7 @@
       "response": "",
       "permission": "tray.manage",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "tray.setTooltip": {
       "command": "sleipnir:tray:set-tooltip",
@@ -704,7 +704,7 @@
       "response": "",
       "permission": "tray.manage",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "tray.setVisible": {
       "command": "sleipnir:tray:set-visible",
@@ -712,7 +712,7 @@
       "response": "",
       "permission": "tray.manage",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "window.close": {
       "command": "sleipnir:window:close",
@@ -720,7 +720,7 @@
       "response": "",
       "permission": "window.manage",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "window.create": {
       "command": "sleipnir:window:create",
@@ -728,7 +728,7 @@
       "response": "Window_Info",
       "permission": "window.create",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "window.destroy": {
       "command": "sleipnir:window:destroy",
@@ -736,7 +736,7 @@
       "response": "",
       "permission": "window.manage",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "window.focus": {
       "command": "sleipnir:window:focus",
@@ -744,7 +744,7 @@
       "response": "",
       "permission": "window.manage",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "window.get": {
       "command": "sleipnir:window:get",
@@ -752,7 +752,7 @@
       "response": "Window_Info",
       "permission": "window.read",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "window.getPosition": {
       "command": "sleipnir:window:get-position",
@@ -760,7 +760,7 @@
       "response": "Window_Position",
       "permission": "window.read",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "window.getSize": {
       "command": "sleipnir:window:get-size",
@@ -768,7 +768,7 @@
       "response": "Window_Size",
       "permission": "window.read",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "window.hide": {
       "command": "sleipnir:window:hide",
@@ -776,7 +776,7 @@
       "response": "",
       "permission": "window.manage",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "window.list": {
       "command": "sleipnir:window:list",
@@ -784,7 +784,7 @@
       "response": "Window_List_Response",
       "permission": "window.read",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "window.maximize": {
       "command": "sleipnir:window:maximize",
@@ -792,7 +792,7 @@
       "response": "",
       "permission": "window.manage",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "window.minimize": {
       "command": "sleipnir:window:minimize",
@@ -800,7 +800,7 @@
       "response": "",
       "permission": "window.manage",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "window.restore": {
       "command": "sleipnir:window:restore",
@@ -808,7 +808,7 @@
       "response": "",
       "permission": "window.manage",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "window.setAlwaysOnTop": {
       "command": "sleipnir:window:set-always-on-top",
@@ -816,7 +816,7 @@
       "response": "",
       "permission": "window.manage",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "window.setPosition": {
       "command": "sleipnir:window:set-position",
@@ -824,7 +824,7 @@
       "response": "",
       "permission": "window.manage",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "window.setResizable": {
       "command": "sleipnir:window:set-resizable",
@@ -832,7 +832,7 @@
       "response": "",
       "permission": "window.manage",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "window.setSize": {
       "command": "sleipnir:window:set-size",
@@ -840,7 +840,7 @@
       "response": "",
       "permission": "window.manage",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "window.setTitle": {
       "command": "sleipnir:window:set-title",
@@ -848,7 +848,7 @@
       "response": "",
       "permission": "window.manage",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     },
     "window.show": {
       "command": "sleipnir:window:show",
@@ -856,7 +856,7 @@
       "response": "",
       "permission": "window.manage",
       "implementedBy": "odin",
-      "platforms": {"linux": "tested", "macos": "planned", "windows": "planned"}
+      "platforms": {"linux": "tested", "macos": "tested", "windows": "planned"}
     }
   },
   "events": {

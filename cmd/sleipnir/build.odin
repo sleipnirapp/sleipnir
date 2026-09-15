@@ -291,17 +291,48 @@ link_flags_for :: proc(libraries: []string, allocator := context.allocator) -> (
 		// UNUserNotificationCenter (notifications backend, ticket 14).
 		strings.write_string(&b, "-framework WebKit -framework Cocoa -framework Carbon -framework UserNotifications -lc++")
 		for lib in libraries {
-			// Each linkLibraries entry is a plain library name (as on Linux, where it is
-			// a pkg-config module); on macOS it becomes -l<name>, which resolves the
-			// system/Homebrew dylib. A `-framework`-style dependency is out of scope here.
-			strings.write_string(&b, " -l")
-			strings.write_string(&b, lib)
+			// A linkLibraries entry is a pkg-config MODULE name on Linux. macOS has no pkg-config for
+			// system frameworks, so a plain library name (e.g. "sqlite3") becomes -l<name>, resolving the
+			// system/Homebrew dylib — but a GTK-stack pkg-config module (e.g. "gtk+-3.0", "glib-2.0") has
+			// NO -l equivalent on macOS: those toolkits do not exist there, and their capabilities are
+			// provided by AppKit instead. Such entries carry version/`+` punctuation invalid in a `-l`
+			// name, so a plain-name test (letters/digits/_/- only, no `+` or `.`) tells the two apart:
+			// plain names are linked, pkg-config modules are skipped with a clear note rather than emitting
+			// a broken `-l`. A `-framework` mapping for macOS-only deps remains a documented follow-up.
+			if is_plain_library_name(lib) {
+				strings.write_string(&b, " -l")
+				strings.write_string(&b, lib)
+			} else {
+				fmt.eprintfln(
+					"note: skipping linkLibraries entry %q on macOS — it is a pkg-config module with no -l equivalent (AppKit provides its capabilities)",
+					lib,
+				)
+			}
 		}
 		return strings.clone(strings.to_string(b), allocator), true
 	} else {
 		fmt.eprintln("error: sleipnir build supports Linux (WebKitGTK) and macOS (Cocoa/WebKit) build hosts")
 		return "", false
 	}
+}
+
+// is_plain_library_name reports whether `name` is a bare library name suitable for a `-l<name>` flag on
+// macOS — letters, digits, underscore or hyphen only. A pkg-config module name carries a version/`+`
+// (e.g. "gtk+-3.0", "glib-2.0"), which this rejects, so link_flags_for can `-l` real libraries like
+// "sqlite3" while skipping GTK-stack modules that have no macOS equivalent. Darwin-only concern.
+@(private)
+is_plain_library_name :: proc(name: string) -> bool {
+	if name == "" {
+		return false
+	}
+	for r in name {
+		is_alpha := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
+		is_digit := r >= '0' && r <= '9'
+		if !is_alpha && !is_digit && r != '_' && r != '-' {
+			return false
+		}
+	}
+	return true
 }
 
 // run_command prints an argv command and runs it to completion, inheriting this
