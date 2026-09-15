@@ -31,6 +31,14 @@ LINUX_TESTED :: runtime.Platform_Support {
 	linux = .Tested,
 }
 
+// Tested on Linux (GTK/GDK) and macOS (NSPasteboard) — the clipboard backend has a real Darwin
+// implementation (0.5.0 macOS port, ticket 07). Dialogs stay LINUX_TESTED until their Darwin backend
+// (NSAlert/NSOpenPanel/NSSavePanel) lands (ticket 08).
+CLIPBOARD_TESTED :: runtime.Platform_Support {
+	linux = .Tested,
+	macos = .Tested,
+}
+
 // --- Wire contracts (json tags = the TypeScript field names) ------------------
 
 File_Filter :: struct {
@@ -132,10 +140,10 @@ register :: proc(app: ^runtime.App) {
 	runtime.capability(app, "sleipnir:dialog:save-file", "dialog.save", LINUX_TESTED, save_file_capability)
 	runtime.capability(app, "sleipnir:dialog:message", "dialog.message", LINUX_TESTED, message_capability)
 	runtime.capability(app, "sleipnir:dialog:confirm", "dialog.confirm", LINUX_TESTED, confirm_capability)
-	runtime.capability(app, "sleipnir:clipboard:read-text", "clipboard.readText", LINUX_TESTED, read_text_capability)
-	runtime.capability(app, "sleipnir:clipboard:write-text", "clipboard.writeText", LINUX_TESTED, write_text_capability)
-	runtime.capability(app, "sleipnir:clipboard:has-text", "clipboard.readText", LINUX_TESTED, has_text_capability)
-	runtime.capability(app, "sleipnir:clipboard:clear", "clipboard.writeText", LINUX_TESTED, clear_capability)
+	runtime.capability(app, "sleipnir:clipboard:read-text", "clipboard.readText", CLIPBOARD_TESTED, read_text_capability)
+	runtime.capability(app, "sleipnir:clipboard:write-text", "clipboard.writeText", CLIPBOARD_TESTED, write_text_capability)
+	runtime.capability(app, "sleipnir:clipboard:has-text", "clipboard.readText", CLIPBOARD_TESTED, has_text_capability)
+	runtime.capability(app, "sleipnir:clipboard:clear", "clipboard.writeText", CLIPBOARD_TESTED, clear_capability)
 }
 
 // --- Handlers -----------------------------------------------------------------

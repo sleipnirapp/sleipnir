@@ -80,7 +80,8 @@ pkg-config); binaries link `-framework WebKit -framework Cocoa` and libc++ (the 
 | `sleipnir://` embedded asset scheme | planned | `ASSET_SCHEME_FAILED`; dev mode works without it (ticket 05) |
 | Application directories (`paths.*`) + `$APP_*` roots | tested | `~/Library/Application Support/<id>` (data, config), `~/Library/Caches/<id>` (cache) (ticket 06) |
 | Safe external URLs (`shell.openExternal`) | tested | opens via `/usr/bin/open` with the URL as a separate argv element (ticket 06) |
-| Clipboard, dialogs, drag-drop, native menus, system tray, notifications, global shortcuts, filesystem watchers, deep links | planned | honest `*_UNAVAILABLE` until each Darwin backend lands (tickets 05–15) |
+| Clipboard (`clipboard.readText`/`writeText`/`hasText`/`clear`) | tested | NSPasteboard general pasteboard (ticket 07) |
+| Dialogs, drag-drop, native menus, system tray, notifications, global shortcuts, filesystem watchers, deep links | planned | honest `*_UNAVAILABLE` until each Darwin backend lands (tickets 05, 08–15) |
 
 Requirements (prompt §27): Linux native-capability implementations must run; Linux dialogs, clipboard,
 and filesystem scopes must be **runtime-tested**; dev mode and embedded production mode must work;
