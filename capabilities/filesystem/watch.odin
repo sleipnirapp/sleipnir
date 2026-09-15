@@ -103,13 +103,22 @@ watch_stop_capability :: proc(ctx: ^runtime.Capability_Context, req: Watch_Id_Re
 	return {}, {}
 }
 
+// Filesystem watching is tested on Linux (inotify) and macOS (FSEvents, 0.5.0 port ticket 09) — the
+// watcher has a real backend on both behind the shared Watch_Backend seam. (Kept separate from the
+// filesystem package's LINUX_TESTED, which the read/write capabilities use: those are not claimed on macOS
+// this release.)
+WATCH_TESTED :: runtime.Platform_Support {
+	linux = .Tested,
+	macos = .Tested,
+}
+
 // register_watch_capabilities installs the four reserved fs.watch capabilities. Called from register
 // (filesystem.odin) alongside the other filesystem capabilities. Deny-by-default: with no
 // capabilities.filesystem.watch scope declared, authorize() refuses every call with CAPABILITY_DENIED.
 @(private)
 register_watch_capabilities :: proc(app: ^runtime.App) {
-	runtime.capability(app, "sleipnir:fs:watch:start", PERM_WATCH, LINUX_TESTED, watch_start_capability)
-	runtime.capability(app, "sleipnir:fs:watch:get", PERM_WATCH, LINUX_TESTED, watch_get_capability)
-	runtime.capability(app, "sleipnir:fs:watch:list", PERM_WATCH, LINUX_TESTED, watch_list_capability)
-	runtime.capability(app, "sleipnir:fs:watch:stop", PERM_WATCH, LINUX_TESTED, watch_stop_capability)
+	runtime.capability(app, "sleipnir:fs:watch:start", PERM_WATCH, WATCH_TESTED, watch_start_capability)
+	runtime.capability(app, "sleipnir:fs:watch:get", PERM_WATCH, WATCH_TESTED, watch_get_capability)
+	runtime.capability(app, "sleipnir:fs:watch:list", PERM_WATCH, WATCH_TESTED, watch_list_capability)
+	runtime.capability(app, "sleipnir:fs:watch:stop", PERM_WATCH, WATCH_TESTED, watch_stop_capability)
 }
